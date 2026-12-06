@@ -1,5 +1,7 @@
 # SyncShallot
 
+**Nederlands** · [English](README.en.md)
+
 <img src="syncshallot/assets/syncshallot.png" width="64" alt="SyncShallot-icoon">
 
 De gemakkelijkste manier om je backup schijven te synchroniseren, zonder onnodige bestanden op je backups te laten staan!
