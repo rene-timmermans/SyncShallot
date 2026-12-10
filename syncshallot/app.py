@@ -14,7 +14,7 @@ from PySide6.QtCore import (QAbstractTableModel, QModelIndex, QSettings,
                             QSortFilterProxyModel, Qt, QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QIcon, QKeySequence, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox,
-    QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame, QGroupBox,
+    QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox,
     QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow, QMessageBox,
     QPlainTextEdit, QProgressBar, QPushButton, QSplitter, QTableView,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
@@ -267,39 +267,50 @@ class MainWindow(QMainWindow):
         header.addWidget(self.duplicates_button)
         outer.addLayout(header)
 
+        # One grid for both folders and the two choices, so fields, combo boxes and the
+        # buttons/labels beside them share the same columns, matching the panes below.
         self.config = QWidget()
-        options = QVBoxLayout(self.config)
+        options = QGridLayout(self.config)
         options.setContentsMargins(0, 0, 0, 0)
-        paths = QHBoxLayout()
+        options.setHorizontalSpacing(6)
+        options.setVerticalSpacing(4)
         self.left = QLineEdit(str(self.settings.value("left", "")))
         self.right = QLineEdit(str(self.settings.value("right", "")))
         self.path_groups = []
-        for name, field in (("left", self.left), ("right", self.right)):
-            group = QGroupBox(self.tr(name))
-            self.path_groups.append(group)
-            box = QHBoxLayout(group)
-            box.addWidget(field, 1)
+        self.browse_buttons = []
+        title_font = self.font()
+        title_font.setBold(True)
+        for side, (name, field) in enumerate((("left", self.left), ("right", self.right))):
+            column = 0 if side == 0 else 2
+            title = QLabel(self.tr(name))
+            title.setFont(title_font)
+            self.path_groups.append(title)
+            options.addWidget(title, 0, column, 1, 2)
+            options.addWidget(field, 1, column)
             button = QPushButton(self.tr("browse"))
             button.clicked.connect(lambda checked=False, field=field: self.browse(field))
-            box.addWidget(button)
-            paths.addWidget(group, 1)
-        options.addLayout(paths)
-        choices = QHBoxLayout()
-        choices.addWidget(QLabel(self.tr("direction")))
+            self.browse_buttons.append(button)
+            options.addWidget(button, 1, column + 1)
         self.mode = QComboBox()
         for key in MODES:
             self.mode.addItem(self.tr(key), key)
         # Left-side write protection is reset every launch and never loaded from profiles.
         self.mode.model().item(1).setEnabled(False)
         self.mode.model().item(2).setEnabled(False)
-        choices.addWidget(self.mode, 2)
-        choices.addWidget(QLabel(self.tr("scan_method")))
         self.method = QComboBox()
         self.method.addItem(self.tr("thorough"), True)
         self.method.addItem(self.tr("quick"), False)
         self.method.setCurrentIndex(int(self.settings.value("quick", 0)))
-        choices.addWidget(self.method, 2)
-        options.addLayout(choices)
+        self.choice_labels = []
+        for column, (key, combo) in ((0, ("direction", self.mode)), (2, ("scan_method", self.method))):
+            label = QLabel(self.tr(key))
+            label.setBuddy(combo)
+            self.choice_labels.append(label)
+            options.addWidget(combo, 2, column)
+            options.addWidget(label, 2, column + 1)
+        # Equal halves, so the right half starts where the right pane does.
+        options.setColumnStretch(0, 1)
+        options.setColumnStretch(2, 1)
         outer.addWidget(self.config)
 
         self.options_dialog = QDialog(self)
@@ -436,6 +447,12 @@ class MainWindow(QMainWindow):
         self.stop_button.clicked.connect(self.stop)
         bottom.addWidget(self.stop_button)
         outer.addLayout(bottom)
+        # Buttons and labels at the end of each row form one equally wide column.
+        side = [*self.browse_buttons, *self.choice_labels, self.batch_apply, self.stop_button]
+        width = max(widget.sizeHint().width() for widget in side)
+        for widget in side:
+            widget.setFixedWidth(width)
+        self.filter.setMinimumWidth(width)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(250)
@@ -560,7 +577,7 @@ class MainWindow(QMainWindow):
         mode = self.mode.currentData()
         for side, group in enumerate(self.path_groups):
             role = "both_role" if mode == "two_way" else "protected_role" if (side == 0) == (mode == "left_to_right") else "target_role"
-            group.setTitle(self.tr("left" if side == 0 else "right") + " · " + self.tr(role))
+            group.setText(self.tr("left" if side == 0 else "right") + " · " + self.tr(role))
         self.invalidate()
 
     def filter_rows(self, *_):
