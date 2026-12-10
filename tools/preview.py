@@ -7,6 +7,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
+from PySide6.QtTest import QTest
 from PySide6.QtGui import QColor, QPalette
 from syncshallot.app import MainWindow, install_style
 from syncshallot import engine
@@ -61,6 +62,8 @@ with tempfile.TemporaryDirectory(prefix='syncshallot-preview-') as temporary:
     window.resize(1600, 920)
     window.show()
     app.processEvents()
+    # Let deferred layout work (such as the scroll bar check) finish before capturing.
+    QTest.qWait(50)
     if '--progress' in sys.argv:
         window.set_busy(True)
         window.summary.setText(window.tr('working'))

@@ -92,6 +92,44 @@ class DuplicateInterfaceTests(unittest.TestCase):
         self.assertEqual(self.plan.actions[old], 'skip')
         self.assertEqual(self.dialog.items[new].text(3), 'Bewaren · beschermd')
 
+    def test_framed_layout_uses_one_outer_and_one_inner_line(self):
+        d = self.dialog
+        d.resize(1200, 850)
+        d.show()
+        self.app.processEvents()
+        def left(widget):
+            return widget.mapTo(d, widget.rect().topLeft()).x()
+        def right(widget):
+            return left(widget) + widget.width() - 1
+        folder_boxes = [b.parentWidget() for b in d.browse_buttons]
+        outer_left, outer_right = left(folder_boxes[0]), right(folder_boxes[1])
+        for frame in (d.excludes_group, d.results_group, d.edit_bar, d.tree):
+            self.assertEqual(left(frame), outer_left, frame)
+        for frame in (d.excludes_group, d.results_group, d.progress_group, d.tree):
+            self.assertEqual(right(frame), outer_right, frame)
+        inner_left, inner_right = left(d.root), right(d.browse_buttons[1])
+        for widget in (d.scan_button, d.keep_button, d.batch_action, d.open_recovery_button):
+            self.assertEqual(left(widget), inner_left, widget)
+        for widget in (d.search, d.stop_button, d.close_button):
+            self.assertEqual(right(widget), inner_right, widget)
+        self.assertEqual(right(d.browse_buttons[0]), right(d.apply_button))
+        self.assertEqual(right(folder_boxes[0]), right(d.edit_bar))
+        self.assertEqual(left(folder_boxes[1]), left(d.progress_group))
+        self.assertTrue(d.tree.header().stretchLastSection())
+
+    def test_progress_bars_stay_in_place_and_excludes_frame_explains_when_off(self):
+        d = self.dialog
+        d.show()
+        self.app.processEvents()
+        self.assertTrue(d.file_progress.isVisible() and d.progress.isVisible())
+        self.assertEqual(d.progress.format(), 'Totaal · geen taak actief')
+        d.excludes_group.setChecked(False)
+        self.assertTrue(d.excludes_off.isVisible())
+        self.assertFalse(d.excludes.isVisible())
+        d.excludes_group.setChecked(True)
+        self.assertFalse(d.excludes_off.isVisible())
+        self.assertTrue(d.excludes.isVisible())
+
     def test_select_other_copies_respects_search_filter(self):
         self.dialog.search.setText('copy-a')
         self.dialog.select_other_copies()

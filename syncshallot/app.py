@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from PySide6.QtCore import (QAbstractTableModel, QModelIndex, QSettings,
+from PySide6.QtCore import (QAbstractTableModel, QEvent, QModelIndex, QSettings,
                             QSortFilterProxyModel, Qt, QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QIcon, QKeySequence, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox,
@@ -396,7 +396,8 @@ class MainWindow(QMainWindow):
             view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
             view.setAlternatingRowColors(True)
             view.setWordWrap(False)
-            view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+            # Shown only when the columns do not fit; see sync_horizontal_scrollbars.
+            view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             view.verticalHeader().setDefaultSectionSize(27)
             view.verticalHeader().hide()
             view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -414,6 +415,14 @@ class MainWindow(QMainWindow):
         self.views[0].verticalScrollBar().valueChanged.connect(self.views[1].verticalScrollBar().setValue)
         self.views[1].verticalScrollBar().valueChanged.connect(self.views[0].verticalScrollBar().setValue)
         outer.addWidget(self.splitter, 1)
+        self.scrollbar_timer = QTimer(self)
+        self.scrollbar_timer.setSingleShot(True)
+        self.scrollbar_timer.timeout.connect(self.sync_horizontal_scrollbars)
+        for view in self.views:
+            view.installEventFilter(self)
+            view.horizontalHeader().sectionResized.connect(self.scrollbar_timer.start)
+            view.horizontalHeader().geometriesChanged.connect(self.scrollbar_timer.start)
+        self.splitter.splitterMoved.connect(self.scrollbar_timer.start)
         # Bottom row in the same two columns as the boxes above and the panes:
         # row actions on the left, progress with Stop on the right.
         self.batch_bar = QGroupBox(self.tr("selected"))
@@ -889,6 +898,20 @@ class MainWindow(QMainWindow):
         QApplication.instance().window = new_window
         new_window.show()
         self.close()
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Resize and watched in getattr(self, "views", ()):
+            self.scrollbar_timer.start()
+        return super().eventFilter(watched, event)
+
+    def sync_horizontal_scrollbars(self):
+        """Show the horizontal scroll bars only when a pane's columns do not fit, and then on
+        both panes, so their viewports keep the same height and rows stay level."""
+        needed = any(view.horizontalHeader().length() > view.viewport().width() for view in self.views)
+        policy = Qt.ScrollBarPolicy.ScrollBarAlwaysOn if needed else Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        for view in self.views:
+            if view.horizontalScrollBarPolicy() != policy:
+                view.setHorizontalScrollBarPolicy(policy)
 
     def closeEvent(self, event):
         if self.worker and self.worker.isRunning():

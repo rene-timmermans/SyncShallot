@@ -55,6 +55,7 @@ TEXT = {
 "scan_progress": ("Vergelijken · totaal nog onbekend", "Comparing · total not yet known", "Vergleichen · Gesamtzahl noch unbekannt", "Comparaison · total encore inconnu", "Comparando · total aún desconocido"),
 "action_progress": ("{completed} van {total} acties voltooid", "{completed} of {total} actions completed", "{completed} von {total} Aktionen abgeschlossen", "{completed} actions sur {total} terminées", "{completed} de {total} acciones completadas"),
 "byte_progress": ("{done} / {total} MiB", "{done} / {total} MiB", "{done} / {total} MiB", "{done} / {total} Mio", "{done} / {total} MiB"),
+"dup_excludes_off": ("Uit · alles wordt meegenomen, ook verborgen bestanden. Vink aan om patronen op te geven.", "Off · everything is included, hidden files too. Tick to enter patterns.", "Aus · alles wird einbezogen, auch versteckte Dateien. Ankreuzen, um Muster anzugeben.", "Désactivé · tout est inclus, fichiers cachés compris. Cochez pour saisir des motifs.", "Desactivado · se incluye todo, también archivos ocultos. Marque para indicar patrones."),
 "results": ("Resultaten", "Results", "Ergebnisse", "Résultats", "Resultados"),
 "progress": ("Voortgang", "Progress", "Fortschritt", "Progression", "Progreso"),
 "progress_idle": ("geen taak actief", "no task running", "keine Aufgabe aktiv", "aucune tâche en cours", "ninguna tarea activa"),
