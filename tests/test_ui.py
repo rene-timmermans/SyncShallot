@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 import time
 from PySide6.QtCore import QSettings, Qt, QItemSelectionModel, QPoint, QTimer
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QTableWidget
 from PySide6.QtTest import QTest
 from syncshallot.app import MainWindow, Review, Worker, install_style
 from syncshallot.i18n import LANGUAGES, TEXT, Translator
@@ -224,6 +224,96 @@ class InterfaceTests(unittest.TestCase):
             self.window.failed(engine.RecoveryFolderError('/old-drive/recovery', 'Permission denied'))
             self.app.processEvents()
             settings.assert_called_once_with(focus_recovery=True)
+
+    def test_cleared_recovery_path_is_not_refilled_by_compare(self):
+        self.window.recovery.setText("")
+        self.window.compared(self.plan())
+        self.assertEqual(self.window.recovery.text(), "")
+
+    def test_recovery_defaults_on_with_standard_folder(self):
+        self.assertTrue(self.window.recovery_enabled.isChecked())
+        self.assertTrue(self.window.recovery.text().endswith(".local/share/SyncShallot/recovery"))
+
+    def test_switching_recovery_off_clears_isolation_and_is_remembered(self):
+        plan = self.plan()
+        self.window.compared(plan)
+        extra = next(r for r in plan.rows if r.path == "film-720p")
+        extra.action = "isolate"
+        isolate = self.window.batch_action.findData("isolate")
+        self.window.batch_action.setCurrentIndex(isolate)
+        self.window.recovery_enabled.setChecked(False)
+        self.assertEqual(extra.action, "skip")
+        self.assertFalse(self.window.recovery.isEnabled())
+        self.assertFalse(self.window.recovery_browse.isEnabled())
+        self.assertFalse(self.window.batch_action.model().item(isolate).isEnabled())
+        self.assertNotEqual(self.window.batch_action.currentData(), "isolate")
+        self.assertEqual(self.window.recovery_help.text(), self.window.tr("recovery_off_help"))
+        self.assertIsNone(self.window.recovery_folder())
+        self.window.save_settings()
+        reopened = MainWindow(self.settings)
+        self.assertFalse(reopened.recovery_enabled.isChecked())
+        reopened.close()
+        reopened.deleteLater()
+
+    def test_batch_isolate_is_ignored_while_recovery_is_off(self):
+        plan = self.plan()
+        self.window.compared(plan)
+        self.window.recovery_enabled.setChecked(False)
+        self.window.views[0].selectAll()
+        self.window.batch_action.setCurrentIndex(self.window.batch_action.findData("isolate"))
+        self.window.apply_actions()
+        self.assertFalse(any(r.action == "isolate" for r in plan.rows))
+
+    def test_review_without_recovery_warns_that_overwrites_are_final(self):
+        plan = self.plan()
+        tr = Translator("nl")
+        dialog = Review(plan, None, tr)
+        texts = [label.text() for label in dialog.findChildren(QLabel)]
+        self.assertIn(tr("review_help_no_recovery"), texts)
+        self.assertIn(tr("recovery") + ": " + tr("recovery_disabled"), texts)
+        table = dialog.findChild(QTableWidget)
+        self.assertEqual(table.horizontalHeaderItem(2).text(), tr("overwrite_no_recovery"))
+        dialog.close()
+
+    def test_full_async_overwrite_without_recovery(self):
+        a, b = self.base / "nas", self.base / "usb"
+        a.mkdir()
+        b.mkdir()
+        (a / "film").write_bytes(b"new")
+        (b / "film").write_bytes(b"old!")
+        self.window.left.setText(str(a))
+        self.window.right.setText(str(b))
+        self.window.recovery.setText(str(self.base / "history"))
+        self.window.recovery_enabled.setChecked(False)
+        self.window.start_compare()
+        self.wait_worker()
+        with patch.object(Review, "exec", return_value=Review.DialogCode.Accepted):
+            self.window.review()
+        self.wait_worker()
+        self.assertEqual((b / "film").read_bytes(), b"new")
+        self.assertFalse((self.base / "history").exists())
+        self.assertIn(self.window.tr("done_no_recovery", count=1), self.window.log.toPlainText())
+
+    def test_recovery_space_error_names_size_and_offers_change_button(self):
+        self.window.compared(self.plan())
+        dialogs = []
+        def capture(dialog):
+            dialogs.append(dialog)
+            return QMessageBox.StandardButton.Ok
+        with patch.object(QMessageBox, 'exec', capture):
+            self.window.failed(engine.RecoverySpaceError('/home/user/.local/share/SyncShallot/recovery', 213582348288))
+        dialog = dialogs[0]
+        self.assertEqual(dialog.text(), self.window.tr('recovery_space_error'))
+        self.assertIn('198.91 GiB', dialog.informativeText())
+        self.assertIn('/home/user/.local/share/SyncShallot/recovery', dialog.informativeText())
+        self.assertTrue(any(button.text() == self.window.tr('recovery_change') for button in dialog.buttons()))
+
+    def test_button_focus_frame_is_solid_and_compare_starts_focused(self):
+        self.assertNotIn("dashed", self.app.styleSheet())
+        self.window.show()
+        self.window.activateWindow()
+        self.app.processEvents()
+        self.assertIs(self.window.focusWidget(), self.window.compare_button)
 
     def test_worker_preserves_recovery_error_context(self):
         error = engine.RecoveryFolderError('/old-drive/recovery', 'Permission denied')

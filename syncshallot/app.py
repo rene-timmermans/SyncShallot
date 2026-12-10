@@ -24,9 +24,10 @@ from .i18n import LANGUAGES, Translator
 
 ICON = Path(__file__).parent / "assets" / "syncshallot.png"
 MODES = ("left_to_right", "right_to_left", "two_way")
+DEFAULT_RECOVERY = Path.home() / ".local/share/SyncShallot/recovery"
 
 
-def allowed_actions(plan, row):
+def allowed_actions(plan, row, recovery=True):
     actions = ["skip"]
     if row.status in ("unsupported", "blocked", "type_conflict", "same"):
         return actions
@@ -35,7 +36,7 @@ def allowed_actions(plan, row):
     if row.right and plan.mode != "left_to_right":
         actions.append("copy_left")
     if engine.is_extra(plan, row):
-        actions.extend(("isolate", "delete"))
+        actions.extend(("isolate", "delete") if recovery else ("delete",))
     return actions
 
 
@@ -44,7 +45,10 @@ def readable_size(entry, tr):
         return "—"
     if entry.kind == "dir":
         return tr("folder")
-    value = entry.size
+    return readable_bytes(entry.size)
+
+
+def readable_bytes(value):
     for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
         if value < 1024 or unit == "TiB":
             return f"{value:,.0f} {unit}" if unit == "B" else f"{value:,.2f} {unit}"
@@ -157,7 +161,7 @@ class Review(QDialog):
         info.setTextFormat(Qt.TextFormat.PlainText)
         info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(info)
-        help_label = QLabel(tr("review_help"))
+        help_label = QLabel(tr("review_help" if recovery is not None else "review_help_no_recovery"))
         help_label.setWordWrap(True)
         layout.addWidget(help_label)
         counts = Counter()
@@ -173,7 +177,7 @@ class Review(QDialog):
         counter.setWordWrap(True)
         layout.addWidget(counter)
         table = QTableWidget(len(selected), 3)
-        table.setHorizontalHeaderLabels([tr("path"), tr("action"), tr("overwrite")])
+        table.setHorizontalHeaderLabels([tr("path"), tr("action"), tr("overwrite" if recovery is not None else "overwrite_no_recovery")])
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         for i, row in enumerate(selected):
             dest = row.right if row.action == "copy_right" else row.left
@@ -185,7 +189,7 @@ class Review(QDialog):
         table.resizeColumnToContents(1)
         table.resizeColumnToContents(2)
         layout.addWidget(table)
-        recovery_label = QLabel(tr("recovery") + ": " + recovery)
+        recovery_label = QLabel(tr("recovery") + ": " + (recovery if recovery is not None else tr("recovery_disabled")))
         recovery_label.setTextFormat(Qt.TextFormat.PlainText)
         recovery_label.setWordWrap(True)
         layout.addWidget(recovery_label)
@@ -305,18 +309,22 @@ class MainWindow(QMainWindow):
         adv_layout = QVBoxLayout(self.advanced)
         self.advanced_body = QWidget()
         form = QFormLayout(self.advanced_body)
-        self.recovery = QLineEdit(str(self.settings.value("recovery", "")))
+        self.recovery_enabled = QCheckBox(self.tr("recovery_enabled"))
+        self.recovery_enabled.setChecked(str(self.settings.value("recovery_enabled", "true")).lower() not in ("false", "0"))
+        form.addRow(self.recovery_enabled)
+        self.recovery = QLineEdit(str(self.settings.value("recovery", str(DEFAULT_RECOVERY))))
+        self.recovery.setPlaceholderText(str(DEFAULT_RECOVERY))
         recovery_row = QWidget()
         line = QHBoxLayout(recovery_row)
         line.setContentsMargins(0, 0, 0, 0)
         line.addWidget(self.recovery)
-        recovery_browse = QPushButton(self.tr("browse"))
-        recovery_browse.clicked.connect(lambda: self.browse(self.recovery))
-        line.addWidget(recovery_browse)
+        self.recovery_browse = QPushButton(self.tr("browse"))
+        self.recovery_browse.clicked.connect(lambda: self.browse(self.recovery))
+        line.addWidget(self.recovery_browse)
         form.addRow(self.tr("recovery"), recovery_row)
-        recovery_help = QLabel(self.tr("recovery_help"))
-        recovery_help.setWordWrap(True)
-        form.addRow(recovery_help)
+        self.recovery_help = QLabel(self.tr("recovery_help"))
+        self.recovery_help.setWordWrap(True)
+        form.addRow(self.recovery_help)
         self.excludes = QPlainTextEdit(str(self.settings.value("excludes", "")))
         self.excludes.setMaximumHeight(65)
         form.addRow(self.tr("excludes"), self.excludes)
@@ -461,7 +469,11 @@ class MainWindow(QMainWindow):
         self.mode.currentIndexChanged.connect(self.mode_changed)
         self.method.currentIndexChanged.connect(self.invalidate)
         self.unlock.toggled.connect(self.unlock_changed)
+        self.recovery_enabled.toggled.connect(self.recovery_toggled)
+        self.recovery_toggled(self.recovery_enabled.isChecked())
         self.mode_changed()
+        # Start on the primary action instead of the first button in the window.
+        self.compare_button.setFocus()
         self.statusBar().showMessage(self.tr("ready"))
 
     def browse(self, field):
@@ -500,6 +512,28 @@ class MainWindow(QMainWindow):
             self.model.set_plan(None)
             self.summary.setText(self.tr("stale"))
         self.review_button.setEnabled(False)
+
+    def recovery_folder(self):
+        """The folder for engine.execute, or None when recovery copies are switched off."""
+        return self.recovery.text().strip() if self.recovery_enabled.isChecked() else None
+
+    def recovery_toggled(self, enabled):
+        self.recovery.setEnabled(enabled)
+        self.recovery_browse.setEnabled(enabled)
+        self.recovery_help.setText(self.tr("recovery_help" if enabled else "recovery_off_help"))
+        self.batch_action.model().item(self.batch_action.findData("isolate")).setEnabled(enabled)
+        if not enabled and self.batch_action.currentData() == "isolate":
+            self.batch_action.setCurrentIndex(0)
+        if not enabled and self.plan:
+            changed = False
+            for row in self.plan.rows:
+                if row.action == "isolate":
+                    row.action = "skip"
+                    changed = True
+            if changed and self.plan.rows:
+                self.model.dataChanged.emit(self.model.index(0, 0), self.model.index(len(self.plan.rows) - 1, 7))
+                self.filter_rows()
+                self.update_summary()
 
     def unlock_changed(self, enabled):
         self.mode.model().item(1).setEnabled(enabled)
@@ -548,7 +582,7 @@ class MainWindow(QMainWindow):
         rows = [r for r in self.plan.rows if r.path in paths or any(str(p) in paths for p in Path(r.path).parents)]
         lookup = {r.path: r for r in self.plan.rows}
         for row in rows:
-            if action in allowed_actions(self.plan, row):
+            if action in allowed_actions(self.plan, row, self.recovery_enabled.isChecked()):
                 row.action = action
                 if action.startswith("copy_"):
                     # Include missing ancestors if the user previously disabled them.
@@ -632,8 +666,6 @@ class MainWindow(QMainWindow):
         self.plan = plan
         self.model.set_plan(plan)
         self.update_summary()
-        if not self.recovery.text().strip():
-            self.recovery.setText(str(Path.home() / ".local/share/SyncShallot/recovery"))
         self.statusBar().showMessage(self.tr("ready"))
 
     def review(self):
@@ -643,7 +675,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "SyncShallot", self.tr("no_actions"))
             return
         plan = self.plan
-        recovery = self.recovery.text().strip()
+        recovery = self.recovery_folder()
         if Review(plan, recovery, self.tr, self).exec() != QDialog.DialogCode.Accepted:
             return
         if plan.mode != "left_to_right" and not self.unlock.isChecked():
@@ -656,18 +688,22 @@ class MainWindow(QMainWindow):
             self.executed, sum(r.action != "skip" for r in plan.rows))
 
     def executed(self, result):
-        self.last_recovery = result["recovery"]
         self.log.show()
-        self.log.appendPlainText(self.tr("done", count=result["completed"], path=result["recovery"]))
+        if result["recovery"]:
+            self.last_recovery = result["recovery"]
+            self.log.appendPlainText(self.tr("done", count=result["completed"], path=result["recovery"]))
+        else:
+            self.log.appendPlainText(self.tr("done_no_recovery", count=result["completed"]))
         self.invalidate()
         self.pending_rescan = True
 
     def failed(self, error):
         recovery_problem = isinstance(error, engine.RecoveryFolderError)
+        space_problem = isinstance(error, engine.RecoverySpaceError)
         message = str(error)
         self.pending_rescan = False
         self.invalidate()
-        title = self.tr("recovery_error") if recovery_problem else self.tr("error")
+        title = self.tr("recovery_error") if recovery_problem else self.tr("recovery_space_error") if space_problem else self.tr("error")
         self.summary.setText(title)
         self.statusBar().showMessage(title)
         self.log.show()
@@ -683,9 +719,17 @@ class MainWindow(QMainWindow):
             box.setDetailedText(error.detail)
             change_folder = box.addButton(self.tr("recovery_change"), QMessageBox.ButtonRole.AcceptRole)
             box.addButton(QMessageBox.StandardButton.Ok)
+        elif space_problem:
+            information = self.tr("recovery_space_help", path=error.path,
+                                  size=readable_bytes(error.required))
+            self.log.appendPlainText(title + "\n" + information)
+            box.setInformativeText(information)
+            change_folder = box.addButton(self.tr("recovery_change"), QMessageBox.ButtonRole.AcceptRole)
+            box.addButton(QMessageBox.StandardButton.Ok)
         else:
             self.log.appendPlainText(message)
-            box.setInformativeText(self.tr("error_help") + "\n\n" + message)
+            help_key = "error_help" if self.recovery_enabled.isChecked() else "error_help_no_recovery"
+            box.setInformativeText(self.tr(help_key) + "\n\n" + message)
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.exec()
         if change_folder is not None and box.clickedButton() is change_folder:
@@ -717,6 +761,7 @@ class MainWindow(QMainWindow):
             if key not in ("mode", "schema", "thorough"):
                 self.settings.setValue(key, value)
         self.settings.setValue("quick", self.method.currentIndex())
+        self.settings.setValue("recovery_enabled", self.recovery_enabled.isChecked())
         self.settings.setValue("language", self.tr.language)
         self.settings.sync()
 
@@ -823,7 +868,7 @@ def install_style(app):
             border: 1px solid palette(mid); background: palette(button); color: palette(button-text); }
         QPushButton:hover:enabled { background: palette(midlight); border-color: palette(highlight); }
         QPushButton:pressed:enabled { background: palette(mid); }
-        QPushButton:focus { border: 1px dashed palette(highlight); }
+        QPushButton:focus { border: 1px solid palette(highlight); }
         QPushButton:disabled { color: palette(disabled, button-text); border-color: palette(mid); }
         QToolButton { padding: 5px 10px; }
         QGroupBox { font-weight: 600; margin-top: 9px; padding-top: 9px; }

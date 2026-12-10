@@ -76,6 +76,60 @@ class EngineTests(unittest.TestCase):
         self.assertEqual((path / "overwritten/right/movie").read_bytes(), b"old")
         self.assertIn('"event": "finished"', (path / "journal.jsonl").read_text())
 
+    def test_overwrite_without_recovery_replaces_directly_and_creates_no_folder(self):
+        self.put(self.left, "movie", b"new")
+        self.put(self.right, "movie", b"old")
+        result = e.execute(self.plan(), None)
+        self.assertEqual(result, {"completed": 1, "recovery": ""})
+        self.assertEqual((self.right / "movie").read_bytes(), b"new")
+        self.assertFalse(self.recovery.exists())
+        self.assertEqual(sorted(p.name for p in self.right.iterdir()), ["movie"])
+
+    def test_isolation_is_refused_without_recovery(self):
+        self.put(self.left, "keep")
+        self.put(self.right, "extra", b"extra")
+        plan = self.plan()
+        next(r for r in plan.rows if r.path == "extra").action = "isolate"
+        with self.assertRaisesRegex(e.SafetyError, "Isolation needs a recovery folder"):
+            e.execute(plan, None)
+        self.assertEqual((self.right / "extra").read_bytes(), b"extra")
+        self.assertFalse((self.right / "keep").exists())
+
+    def test_delete_still_works_without_recovery(self):
+        self.put(self.left, "keep")
+        self.put(self.right, "extra")
+        plan = self.plan()
+        next(r for r in plan.rows if r.path == "extra").action = "delete"
+        e.execute(plan, None, allow_permanent_delete=True)
+        self.assertFalse((self.right / "extra").exists())
+        self.assertTrue((self.right / "keep").exists())
+
+    def test_empty_recovery_path_is_still_an_error_not_an_opt_out(self):
+        self.put(self.left, "movie", b"new")
+        self.put(self.right, "movie", b"old")
+        with self.assertRaises(e.RecoveryFolderError):
+            e.execute(self.plan(), "  ")
+        self.assertEqual((self.right / "movie").read_bytes(), b"old")
+
+    def test_full_recovery_drive_is_reported_before_any_run_folder_or_action(self):
+        self.put(self.left, "movie", b"new")
+        self.put(self.right, "movie", b"old!")
+        plan = self.plan()
+        self.recovery.mkdir()
+        recovery_device = self.recovery.stat().st_dev
+        real_usage = e.shutil.disk_usage
+        def usage(path):
+            if Path(path).stat().st_dev == recovery_device:
+                return real_usage(path)._replace(free=0)
+            return real_usage(path)
+        with patch.object(e.shutil, "disk_usage", usage), self.assertRaises(e.RecoverySpaceError) as raised:
+            self.run_plan(plan)
+        self.assertEqual(raised.exception.path, str(self.recovery))
+        # Same filesystem here: staged copy (3 bytes) plus recovery copy (4 bytes).
+        self.assertEqual(raised.exception.required, 7)
+        self.assertEqual(list(self.recovery.iterdir()), [])
+        self.assertEqual((self.right / "movie").read_bytes(), b"old!")
+
     def test_unwritable_recovery_is_reported_before_recheck_or_file_actions(self):
         self.put(self.left, "new")
         self.put(self.right, "old")
