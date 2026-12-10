@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 1.2.0 — 10 december 2026
+
+- Herstelkopieën en isoleren zijn uit te schakelen onder Opties → Instellingen…. Overschreven bestanden worden dan direct vervangen, zonder herstelmap of logboek; nieuwe kopieën worden nog steeds gecontroleerd.
+- Een leeggemaakt herstelpad wordt na een vergelijking niet meer automatisch opnieuw ingevuld.
+- Te weinig ruimte voor herstelkopieën wordt vóór de eerste actie gemeld, met de benodigde ruimte en een knop om de herstelmap te wijzigen. Een mislukte poging laat geen lege map achter.
+- Knoppen met focus krijgen een doorlopende rand in plaats van een stippellijn, en het hoofdvenster start op Vergelijken.
+
 ## 1.1.1 — 23 november 2026
 
 - De samenvatting boven de resultatenlijst is twee punten groter en vetgedrukt, zodat aantallen en geplande acties beter opvallen.
