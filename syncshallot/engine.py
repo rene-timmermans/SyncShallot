@@ -33,6 +33,14 @@ class RecoveryFolderError(SafetyError):
         super().__init__(f"Recovery folder: {self.path}\n{self.detail}")
 
 
+class RecoverySpaceError(SafetyError):
+    """The recovery folder lacks room for the recovery copies; nothing was changed yet."""
+    def __init__(self, path, required):
+        self.path = str(path)
+        self.required = required
+        super().__init__(f"Insufficient free space: {self.path} (need at least {required} bytes plus reserve)")
+
+
 class Cancelled(SafetyError):
     pass
 
@@ -372,8 +380,9 @@ def _copy(root, destination, rel, source, target, archive, cancel, progress=None
             _expect(root, rel, source)
             _expect(destination, rel, target)
             if target:
-                archive.backup(destination, rel, target, cancel=cancel, progress=progress)
-                _expect(destination, rel, target)
+                if archive.path is not None:
+                    archive.backup(destination, rel, target, cancel=cancel, progress=progress)
+                    _expect(destination, rel, target)
                 os.replace(temp, dst_name, src_dir_fd=dst_parent, dst_dir_fd=dst_parent)
             else:
                 install_new(dst_parent, temp, dst_name)
@@ -427,6 +436,20 @@ def validate_recovery_storage(base, roots, signatures, snapshots):
         raise RecoveryFolderError(requested, error) from error
 
 
+class NoArchive:
+    """Used when recovery copies are switched off: no run directory, journal or copies."""
+    path = None
+
+    def record(self, **values):
+        pass
+
+    def backup(self, *args, **kwargs):
+        raise SafetyError("Recovery copies are switched off")
+
+    def close(self):
+        pass
+
+
 class Archive:
     """Private, unique run directory outside both selected roots; JSONL recovery log."""
     def __init__(self, base, plan):
@@ -459,6 +482,9 @@ class Archive:
         _copy_backup(root, rel, entry, destination, cancel, progress,
                      "isolate" if category == "isolated" else "backup")
         self.record(event="backup_complete", original=str(root / rel), recovery=str(destination))
+
+    def close(self):
+        self.log.close()
 
 
 def _copy_backup(root, rel, entry, destination, cancel=None, progress=None, phase="backup"):
@@ -497,7 +523,38 @@ def _copy_backup(root, rel, entry, destination, cancel=None, progress=None, phas
     _expect(root, rel, entry)
 
 
+def _space_check(plan, selected, recovery_base):
+    """Budget complete staged copies and recovery data on each filesystem before anything is created."""
+    required = {}
+    locations = {}
+
+    def need(path, size):
+        device = path.stat().st_dev
+        locations.setdefault(device, path)
+        required[device] = required.get(device, 0) + size
+
+    for row in selected:
+        if row.action.startswith("copy_"):
+            src, dst, target = (row.left, plan.right, row.right) if row.action == "copy_right" else (row.right, plan.left, row.left)
+            if src.kind == "file":
+                need(dst, src.size)
+            if target and target.kind == "file" and recovery_base is not None:
+                need(recovery_base, target.size)
+        elif row.action == "isolate":
+            entry = row.right if plan.mode == "left_to_right" else row.left
+            if entry.kind == "file":
+                need(recovery_base, entry.size)
+    recovery_device = recovery_base.stat().st_dev if recovery_base is not None else None
+    for device, size in required.items():
+        if shutil.disk_usage(locations[device]).free < size + 1024 * 1024:
+            if device == recovery_device:
+                raise RecoverySpaceError(recovery_base, size)
+            raise SafetyError(f"Insufficient free space: {locations[device]} (need at least {size} bytes plus reserve)")
+
+
 def execute(plan, recovery_base, cancel=None, progress=None, allow_permanent_delete=False, allow_left_changes=False):
+    """Run the selected actions. recovery_base None switches recovery copies off: overwrites are
+    then final and isolation is refused. An empty string is still an error, never a silent opt-out."""
     validate_actions(plan)
     if plan.mode != "left_to_right" and not allow_left_changes:
         raise SafetyError("Left-side protection must be explicitly unlocked")
@@ -506,41 +563,24 @@ def execute(plan, recovery_base, cancel=None, progress=None, allow_permanent_del
     selected = [r for r in plan.rows if r.action != "skip"]
     if not selected:
         raise SafetyError("No actions selected")
+    if recovery_base is None and any(r.action == "isolate" for r in selected):
+        raise SafetyError("Isolation needs a recovery folder")
     if progress:
         progress(0, len(selected), FileProgress("check", ""))
     checkpoint(cancel)
-    validate_recovery_folder(recovery_base, plan)
+    if recovery_base is not None:
+        recovery_base = validate_recovery_folder(recovery_base, plan)
+    else:
+        _root_identity(plan)
     revalidate(plan, cancel)
+    _space_check(plan, selected, recovery_base)
     # Create directories first, files next, removals deepest first.
     copies = [r for r in selected if r.action.startswith("copy_")]
     copies.sort(key=lambda r: (len(Path(r.path).parts), r.path))
     removals = sorted((r for r in selected if r.action in ("isolate", "delete")), key=lambda r: -len(Path(r.path).parts))
-    archive = Archive(recovery_base, plan)
+    archive = Archive(recovery_base, plan) if recovery_base is not None else NoArchive()
     completed = 0
     try:
-        # Budget complete staged copies and recovery data on each filesystem.
-        required = {}
-        locations = {}
-        for row in selected:
-            if row.action.startswith("copy_"):
-                src, dst, target = (row.left, plan.right, row.right) if row.action == "copy_right" else (row.right, plan.left, row.left)
-                if src.kind == "file":
-                    device = dst.stat().st_dev
-                    locations[device] = dst
-                    required[device] = required.get(device, 0) + src.size
-                if target and target.kind == "file":
-                    device = archive.path.stat().st_dev
-                    locations[device] = archive.path
-                    required[device] = required.get(device, 0) + target.size
-            elif row.action == "isolate":
-                entry = row.right if plan.mode == "left_to_right" else row.left
-                if entry.kind == "file":
-                    device = archive.path.stat().st_dev
-                    locations[device] = archive.path
-                    required[device] = required.get(device, 0) + entry.size
-        for device, size in required.items():
-            if shutil.disk_usage(locations[device]).free < size + 1024 * 1024:
-                raise SafetyError(f"Insufficient free space: {locations[device]} (need at least {size} bytes plus reserve)")
         for row in copies + removals:
             checkpoint(cancel)
             _root_identity(plan)
@@ -578,9 +618,12 @@ def execute(plan, recovery_base, cancel=None, progress=None, allow_permanent_del
             if progress:
                 progress(completed, len(selected), row.path)
         archive.record(event="finished", completed=completed)
-        return {"completed": completed, "recovery": str(archive.path)}
+        return {"completed": completed, "recovery": str(archive.path) if archive.path else ""}
     except BaseException as error:
         archive.record(event="stopped", completed=completed, error=str(error))
-        raise SafetyError(f"{error}\nCompleted: {completed}/{len(selected)}\nRecovery: {archive.path}") from error
+        detail = f"{error}\nCompleted: {completed}/{len(selected)}"
+        if archive.path:
+            detail += f"\nRecovery: {archive.path}"
+        raise SafetyError(detail) from error
     finally:
-        archive.log.close()
+        archive.close()
