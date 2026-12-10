@@ -354,6 +354,28 @@ class InterfaceTests(unittest.TestCase):
         self.assertIn("Gestopt op jouw verzoek.\nCompleted: 2/8", log)
         self.assertNotIn("cancelled", log)
 
+    def test_top_rows_and_end_column_are_aligned(self):
+        self.window.resize(1440, 900)
+        self.window.show()
+        self.app.processEvents()
+        def left(widget):
+            return widget.mapTo(self.window, widget.rect().topLeft()).x()
+        def right(widget):
+            return widget.mapTo(self.window, widget.rect().topRight()).x()
+        # Folder fields and the combo boxes below them share both edges.
+        for field, combo in ((self.window.left, self.window.mode), (self.window.right, self.window.method)):
+            self.assertEqual(left(field), left(combo))
+            self.assertEqual(right(field), right(combo))
+        for button, label in zip(self.window.browse_buttons, self.window.choice_labels):
+            self.assertEqual(left(button), left(label))
+            self.assertEqual(button.width(), label.width())
+        end = self.window.browse_buttons[1]
+        for widget in (self.window.choice_labels[1], self.window.batch_apply, self.window.stop_button):
+            self.assertEqual((left(widget), right(widget)), (left(end), right(end)))
+        # The right half starts within a few pixels of the right pane.
+        self.assertLessEqual(abs(left(self.window.right) - left(self.window.views[1])), 4)
+        self.assertEqual(left(self.window.left), left(self.window.compare_button))
+
     def test_worker_preserves_recovery_error_context(self):
         error = engine.RecoveryFolderError('/old-drive/recovery', 'Permission denied')
         def fail(*_):

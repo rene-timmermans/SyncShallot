@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 1.3.1 — 10 december 2026
+
+- Cosmetisch: de mapvelden en de keuzelijsten Richting en Vergelijking staan in hetzelfde raster, met de rechterhelft gelijk aan het rechterpaneel.
+- Kiezen…, de labels Richting en Vergelijking, Actie instellen en Stoppen vormen één even brede kolom; de mapvelden beginnen op dezelfde lijn als Vergelijken en de tabellen.
+- Nieuwe schermafdruk in de README.
+
 ## 1.3.0 — 10 december 2026
 
 - Tijdens het uitvoeren toont de voortgang de actuele snelheid en de geschatte resterende tijd. Het totaalpercentage is gebaseerd op de bytes die nog gekopieerd en gecontroleerd moeten worden, in plaats van op het aantal acties.
