@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 1.3.2 — 10 december 2026
+
+- Cosmetisch: mappen, Richting, Vergelijking, Resultaten, Op geselecteerde rijen en Voortgang staan elk in een kader met de titel in de rand, in twee kolommen die samenvallen met de resultaatpanelen.
+- Kaders en tabellen delen één buitenlijn, de knoppen en velden erin één binnenlijn; ook de mascotte en de knop Dubbele bestanden zoeken… staan daarop.
+- Voortgang en Stoppen staan naast Op geselecteerde rijen; de balken blijven op hun plek, ook zonder taak, zodat de tabel niet meer verspringt.
+- De laatste tabelkolom vult het paneel tot de rand.
+
 ## 1.3.1 — 10 december 2026
 
 - Cosmetisch: de mapvelden en de keuzelijsten Richting en Vergelijking staan in hetzelfde raster, met de rechterhelft gelijk aan het rechterpaneel.

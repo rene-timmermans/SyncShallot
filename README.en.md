@@ -12,7 +12,7 @@ You choose what to update, set aside or delete. The source is protected by defau
 
 ![Comparing two folders with SyncShallot](docs/screenshots/syncshallot.png)
 
-The current version is **1.3.1**.
+The current version is **1.3.2**.
 
 ## What it does
 
@@ -68,11 +68,11 @@ Then open SyncShallot from the applications menu, or run `syncshallot`.
 
 Run the installation command in the folder where you downloaded the package.
 
-| Distribution | Download 1.3.1 | Install | Uninstall |
+| Distribution | Download 1.3.2 | Install | Uninstall |
 |---|---|---|---|
-| Arch Linux | [Arch package](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.1/syncshallot-1.3.1-1-any.pkg.tar.zst) | `sudo pacman -U ./syncshallot-1.3.1-1-any.pkg.tar.zst` | `sudo pacman -R syncshallot` |
-| Debian 13 / Ubuntu 26.04 or newer | [Debian/Ubuntu (.deb)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.1/syncshallot_1.3.1-1_all.deb) | `sudo apt install ./syncshallot_1.3.1-1_all.deb` | `sudo apt remove syncshallot` |
-| Fedora | [Fedora (.rpm)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.1/syncshallot-1.3.1-1.noarch.rpm) | `sudo dnf install ./syncshallot-1.3.1-1.noarch.rpm` | `sudo dnf remove syncshallot` |
+| Arch Linux | [Arch package](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.2/syncshallot-1.3.2-1-any.pkg.tar.zst) | `sudo pacman -U ./syncshallot-1.3.2-1-any.pkg.tar.zst` | `sudo pacman -R syncshallot` |
+| Debian 13 / Ubuntu 26.04 or newer | [Debian/Ubuntu (.deb)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.2/syncshallot_1.3.2-1_all.deb) | `sudo apt install ./syncshallot_1.3.2-1_all.deb` | `sudo apt remove syncshallot` |
+| Fedora | [Fedora (.rpm)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.2/syncshallot-1.3.2-1.noarch.rpm) | `sudo dnf install ./syncshallot-1.3.2-1.noarch.rpm` | `sudo dnf remove syncshallot` |
 
 On Ubuntu, the universe repository must be enabled. The Debian/Ubuntu packages are not suitable for Ubuntu 24.04 or Debian 12.
 
@@ -83,6 +83,8 @@ Choose another language through **Options → Language**. Your choice is remembe
 the manual is available in the same language.
 
 ## What's new
+
+**[1.3.2](https://github.com/rene-timmermans/SyncShallot/releases/tag/v1.3.2)** Cosmetic improvements: all controls sit in framed boxes with the title in the border, on two fixed lines, and progress sits next to the row actions so the table gets more room.
 
 **[1.3.1](https://github.com/rene-timmermans/SyncShallot/releases/tag/v1.3.1)** Cosmetic improvements: folders, drop-down lists, buttons and tables line up in the same columns.
 

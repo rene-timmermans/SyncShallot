@@ -168,16 +168,16 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(self.window.progress.value(), 17)
         self.assertIn("17 van 40", self.window.progress.format())
         self.assertEqual(self.window.file_progress.value(), 250)
-        self.assertFalse(self.window.file_progress.isHidden())
         self.window.show_progress((40, 40, "last.mkv"))
         self.assertEqual(self.window.progress.value(), 40)
-        self.assertTrue(self.window.file_progress.isHidden())
+        # Without byte progress the file bar stays in place and shows activity.
+        self.assertEqual(self.window.file_progress.maximum(), 0)
 
     def test_scan_has_no_invented_overall_percentage(self):
         self.window.set_busy(True)
         self.window.show_progress((None, None, engine.FileProgress("scan", "file", 25, 100)))
-        self.assertEqual(self.window.progress.maximum(), 0)
-        self.assertIn("totaal nog onbekend", self.window.progress_label.text())
+        self.assertEqual(self.window.progress.value(), 0)
+        self.assertEqual(self.window.progress.format(), "Totaal · Vergelijken · totaal nog onbekend")
         self.assertEqual(self.window.file_progress.value(), 250)
 
     def test_worker_preserves_numbers_and_always_reports_final_completion(self):
@@ -354,27 +354,55 @@ class InterfaceTests(unittest.TestCase):
         self.assertIn("Gestopt op jouw verzoek.\nCompleted: 2/8", log)
         self.assertNotIn("cancelled", log)
 
-    def test_top_rows_and_end_column_are_aligned(self):
+    def test_frames_and_their_contents_share_an_outer_and_inner_line(self):
         self.window.resize(1440, 900)
         self.window.show()
         self.app.processEvents()
         def left(widget):
             return widget.mapTo(self.window, widget.rect().topLeft()).x()
         def right(widget):
-            return widget.mapTo(self.window, widget.rect().topRight()).x()
-        # Folder fields and the combo boxes below them share both edges.
-        for field, combo in ((self.window.left, self.window.mode), (self.window.right, self.window.method)):
-            self.assertEqual(left(field), left(combo))
-            self.assertEqual(right(field), right(combo))
-        for button, label in zip(self.window.browse_buttons, self.window.choice_labels):
-            self.assertEqual(left(button), left(label))
-            self.assertEqual(button.width(), label.width())
-        end = self.window.browse_buttons[1]
-        for widget in (self.window.choice_labels[1], self.window.batch_apply, self.window.stop_button):
-            self.assertEqual((left(widget), right(widget)), (left(end), right(end)))
-        # The right half starts within a few pixels of the right pane.
-        self.assertLessEqual(abs(left(self.window.right) - left(self.window.views[1])), 4)
-        self.assertEqual(left(self.window.left), left(self.window.compare_button))
+            return left(widget) + widget.width() - 1
+        w = self.window
+        frames_left = [w.path_groups[0], *w.choice_groups[:1], w.action_bar, w.batch_bar, w.views[0]]
+        frames_right = [w.path_groups[1], w.choice_groups[1], w.action_bar, w.progress_group, w.views[1]]
+        outer_left, outer_right = left(w.path_groups[0]), right(w.path_groups[1])
+        self.assertEqual({left(f) for f in frames_left}, {outer_left})
+        self.assertEqual({right(f) for f in frames_right}, {outer_right})
+        inner_left = left(w.left)
+        for widget in (w.mode, w.compare_button, w.batch_action):
+            self.assertEqual(left(widget), inner_left, widget)
+        inner_right = right(w.browse_buttons[1])
+        for widget in (w.method, w.filter, w.stop_button, w.duplicates_button):
+            self.assertEqual(right(widget), inner_right, widget)
+        # The middle: left column boxes end and right column boxes start at the same places.
+        for top, bottom in ((w.path_groups[0], w.choice_groups[0]), (w.path_groups[0], w.batch_bar)):
+            self.assertEqual(right(top), right(bottom))
+        for top, bottom in ((w.path_groups[1], w.choice_groups[1]), (w.path_groups[1], w.progress_group)):
+            self.assertEqual(left(top), left(bottom))
+        self.assertEqual(right(w.browse_buttons[0]), right(w.batch_apply))
+        self.assertEqual(w.batch_apply.width(), w.stop_button.width())
+        self.assertEqual(w.filter.width(), w.duplicates_button.width())
+        # The last column fills each pane, so the grid reaches the frame.
+        for view in w.views:
+            self.assertTrue(view.horizontalHeader().stretchLastSection())
+        # Columns match the result panes within the splitter handle.
+        self.assertLessEqual(abs(left(w.path_groups[1]) - left(w.views[1])), 3)
+
+    def test_progress_bars_stay_in_place_and_show_idle_text(self):
+        self.window.show()
+        self.app.processEvents()
+        height = self.window.progress_group.height()
+        for bar in (self.window.file_progress, self.window.progress):
+            self.assertTrue(bar.isVisible())
+        self.assertEqual(self.window.file_progress.format(), "Huidig bestand · geen taak actief")
+        self.assertEqual(self.window.progress.format(), "Totaal · geen taak actief")
+        self.window.set_busy(True)
+        self.window.show_progress((1, 4, engine.FileProgress("copy", "a", 10, 100)))
+        self.app.processEvents()
+        self.assertEqual(self.window.progress_group.height(), height)
+        self.window.set_busy(False)
+        self.assertEqual(self.window.progress.format(), "Totaal · geen taak actief")
+        self.assertEqual(self.window.progress.value(), 0)
 
     def test_worker_preserves_recovery_error_context(self):
         error = engine.RecoveryFolderError('/old-drive/recovery', 'Permission denied')
