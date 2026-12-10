@@ -404,6 +404,21 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(self.window.progress.format(), "Totaal · geen taak actief")
         self.assertEqual(self.window.progress.value(), 0)
 
+    def test_horizontal_scrollbars_only_when_columns_overflow_and_on_both_panes(self):
+        self.window.resize(1440, 900)
+        self.window.show()
+        self.app.processEvents()
+        self.window.sync_horizontal_scrollbars()
+        off = Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        self.assertEqual([v.horizontalScrollBarPolicy() for v in self.window.views], [off, off])
+        self.window.views[0].setColumnWidth(0, 2000)
+        self.window.sync_horizontal_scrollbars()
+        on = Qt.ScrollBarPolicy.ScrollBarAlwaysOn
+        self.assertEqual([v.horizontalScrollBarPolicy() for v in self.window.views], [on, on])
+        self.window.views[0].setColumnWidth(0, 200)
+        self.window.sync_horizontal_scrollbars()
+        self.assertEqual([v.horizontalScrollBarPolicy() for v in self.window.views], [off, off])
+
     def test_worker_preserves_recovery_error_context(self):
         error = engine.RecoveryFolderError('/old-drive/recovery', 'Permission denied')
         def fail(*_):

@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 1.3.3 — 10 december 2026
+
+- Cosmetisch: Dubbele bestanden zoeken heeft dezelfde kaderopbouw als het hoofdvenster, met Te controleren map en Herstel- en isolatiemap naast elkaar, een kader Resultaten en onderaan de keuzes naast Voortgang met Stoppen.
+- In dat venster blijven de voortgangsbalken op hun plek, toont de bestandsbalk de snelheid, is de samenvatting groot en vet en loopt de laatste kolom door tot de rand. Uitsluiten toont uitleg als het uitstaat.
+- De horizontale schuifbalk onder de resultaatpanelen verschijnt alleen nog als de kolommen niet passen, en dan op beide panelen tegelijk.
+
 ## 1.3.2 — 10 december 2026
 
 - Cosmetisch: mappen, Richting, Vergelijking, Resultaten, Op geselecteerde rijen en Voortgang staan elk in een kader met de titel in de rand, in twee kolommen die samenvallen met de resultaatpanelen.

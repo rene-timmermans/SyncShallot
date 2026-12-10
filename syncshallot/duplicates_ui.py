@@ -5,13 +5,14 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal, QSignalBlocker
 from PySide6.QtGui import QAction, QIcon, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
-    QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView,
+    QDialogButtonBox, QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
-    QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
+    QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 from PySide6.QtGui import QDesktopServices
 
 from . import duplicates as core, engine
 from .app import ICON, Worker
+from .progress import Estimator
 
 
 def size_text(value):
@@ -90,21 +91,30 @@ class DuplicateDialog(QDialog):
         self.last_recovery = str(settings.value('duplicates/last_recovery', ''))
         self.manual_window = None
         self.items = {}
+        # Same framed layout as the main window: frames and the tree on the outer line,
+        # everything inside a frame and the footer buttons on the inner line.
         layout = QVBoxLayout(self)
         intro = QLabel(tr('dup_intro'))
         intro.setWordWrap(True)
         layout.addWidget(intro)
-        self.inputs = QGroupBox(tr('dup_folder'))
-        form = QFormLayout(self.inputs)
         self.root = QLineEdit(str(settings.value('duplicates/root', '')))
         self.recovery = QLineEdit(str(settings.value('duplicates/recovery', str(Path.home() / '.local/share/SyncShallot/recovery'))))
-        for title, field in ((tr('dup_folder'), self.root), (tr('recovery'), self.recovery)):
-            line = QHBoxLayout()
+        self.inputs = QWidget()
+        folders = QGridLayout(self.inputs)
+        folders.setContentsMargins(0, 0, 0, 0)
+        folders.setHorizontalSpacing(3)
+        self.browse_buttons = []
+        for column, (title, field) in enumerate(((tr('dup_folder'), self.root), (tr('recovery'), self.recovery))):
+            group = QGroupBox(title)
+            line = QHBoxLayout(group)
             line.addWidget(field, 1)
             button = QPushButton(tr('browse'))
             button.clicked.connect(lambda checked=False, field=field: self.browse(field))
+            self.browse_buttons.append(button)
             line.addWidget(button)
-            form.addRow(title, line)
+            folders.addWidget(group, 0, column)
+        folders.setColumnStretch(0, 1)
+        folders.setColumnStretch(1, 1)
         layout.addWidget(self.inputs)
         excludes_group = QGroupBox(tr('excludes'))
         excludes_group.setCheckable(True)
@@ -112,12 +122,19 @@ class DuplicateDialog(QDialog):
         self.excludes.setMaximumHeight(65)
         box = QVBoxLayout(excludes_group)
         box.addWidget(self.excludes)
+        # Switched off, the frame explains instead of standing empty.
+        self.excludes_off = QLabel(tr('dup_excludes_off'))
+        self.excludes_off.setEnabled(False)
+        box.addWidget(self.excludes_off)
         excludes_group.setChecked(bool(self.excludes.toPlainText().strip()))
         self.excludes.setVisible(excludes_group.isChecked())
+        self.excludes_off.setVisible(not excludes_group.isChecked())
         excludes_group.toggled.connect(self.excludes.setVisible)
+        excludes_group.toggled.connect(lambda on: self.excludes_off.setVisible(not on))
         self.excludes_group = excludes_group
         layout.addWidget(excludes_group)
-        bar = QHBoxLayout()
+        self.results_group = QGroupBox(tr('results'))
+        bar = QHBoxLayout(self.results_group)
         self.scan_button = QPushButton(tr('dup_scan'))
         self.scan_button.setProperty('primary', True)
         self.scan_button.clicked.connect(self.start_scan)
@@ -131,9 +148,13 @@ class DuplicateDialog(QDialog):
         bar.addWidget(self.scan_button)
         bar.addWidget(self.review_button)
         bar.addWidget(self.search, 1)
-        layout.addLayout(bar)
+        layout.addWidget(self.results_group)
         self.summary = QLabel(tr('dup_empty'))
         self.summary.setWordWrap(True)
+        summary_font = self.summary.font()
+        summary_font.setPointSizeF(summary_font.pointSizeF() + 2)
+        summary_font.setBold(True)
+        self.summary.setFont(summary_font)
         layout.addWidget(self.summary)
         self.skipped = QLabel()
         self.skipped.setWordWrap(True)
@@ -147,13 +168,14 @@ class DuplicateDialog(QDialog):
         self.tree.setAlternatingRowColors(True)
         self.tree.setUniformRowHeights(True)
         self.tree.header().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        self.tree.header().setStretchLastSection(False)
+        # The last column fills the frame, as in the main window.
+        self.tree.header().setStretchLastSection(True)
         for i, width in enumerate((480, 120, 160, 260)):
             self.tree.setColumnWidth(i, width)
         self.tree.itemSelectionChanged.connect(self.update_selection)
         layout.addWidget(self.tree, 1)
         self.edit_bar = QGroupBox(tr('dup_choose'))
-        edit = QHBoxLayout(self.edit_bar)
+        edit = QGridLayout(self.edit_bar)
         self.keep_button = QPushButton(tr('dup_keep_this'))
         self.keep_button.clicked.connect(self.keep_selected)
         self.select_others = QPushButton(tr('dup_select_others'))
@@ -163,21 +185,37 @@ class DuplicateDialog(QDialog):
             self.batch_action.addItem(tr(action), action)
         self.apply_button = QPushButton(tr('apply'))
         self.apply_button.clicked.connect(self.apply_actions)
-        edit.addWidget(self.keep_button)
-        edit.addWidget(self.select_others)
-        edit.addWidget(self.batch_action, 1)
-        edit.addWidget(self.apply_button)
-        layout.addWidget(self.edit_bar)
+        keepers = QHBoxLayout()
+        keepers.addWidget(self.keep_button, 1)
+        keepers.addWidget(self.select_others, 1)
+        edit.addLayout(keepers, 0, 0, 1, 2)
+        edit.addWidget(self.batch_action, 1, 0)
+        edit.addWidget(self.apply_button, 1, 1)
+        edit.setColumnStretch(0, 1)
+        self.progress_group = QGroupBox(tr('progress'))
+        progress_box = QHBoxLayout(self.progress_group)
+        bars = QVBoxLayout()
+        bars.setSpacing(3)
+        self.file_progress = QProgressBar()
+        self.progress = QProgressBar()
+        bars.addWidget(self.file_progress)
+        bars.addWidget(self.progress)
+        progress_box.addLayout(bars, 1)
+        self.stop_button = QPushButton(tr('stop'))
+        self.stop_button.clicked.connect(self.stop)
+        self.stop_button.setEnabled(False)
+        progress_box.addWidget(self.stop_button)
+        bottom = QGridLayout()
+        bottom.setHorizontalSpacing(3)
+        bottom.addWidget(self.edit_bar, 0, 0)
+        bottom.addWidget(self.progress_group, 0, 1)
+        bottom.setColumnStretch(0, 1)
+        bottom.setColumnStretch(1, 1)
+        layout.addLayout(bottom)
         self.status = QLabel()
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
-        self.progress = QProgressBar()
-        self.file_progress = QProgressBar()
-        self.progress.hide()
-        self.file_progress.hide()
-        layout.addWidget(self.progress)
-        layout.addWidget(self.file_progress)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumHeight(80)
@@ -185,6 +223,7 @@ class DuplicateDialog(QDialog):
         self.log.hide()
         layout.addWidget(self.log)
         footer = QHBoxLayout()
+        footer.setContentsMargins(10, 0, 10, 0)
         self.open_recovery_button = QPushButton(tr('open_recovery'))
         self.open_recovery_button.clicked.connect(self.open_recovery)
         help_button = QPushButton(tr('manual'))
@@ -192,14 +231,15 @@ class DuplicateDialog(QDialog):
         footer.addWidget(self.open_recovery_button)
         footer.addWidget(help_button)
         footer.addStretch(1)
-        self.stop_button = QPushButton(tr('stop'))
-        self.stop_button.clicked.connect(self.stop)
-        self.stop_button.setEnabled(False)
         self.close_button = QPushButton(tr('close'))
         self.close_button.clicked.connect(self.reject)
-        footer.addWidget(self.stop_button)
         footer.addWidget(self.close_button)
         layout.addLayout(footer)
+        # Buttons at the end of each row share one width, as in the main window.
+        side = [*self.browse_buttons, self.apply_button, self.stop_button, self.close_button]
+        width = max(widget.sizeHint().width() for widget in side)
+        for widget in side:
+            widget.setFixedWidth(width)
         self.help_action = QAction(self)
         self.help_action.setShortcut(QKeySequence('F1'))
         self.help_action.triggered.connect(self.show_help)
@@ -237,14 +277,25 @@ class DuplicateDialog(QDialog):
         self.stop_button.setEnabled(busy)
         self.close_button.setEnabled(not busy)
         self.review_button.setEnabled(not busy and self.plan is not None and any(a != 'skip' for a in self.plan.actions.values()))
-        self.progress.setVisible(busy)
-        self.file_progress.hide()
+        # Bars stay in place, as in the main window; a busy indicator draws no text,
+        # so activity shows on the file bar and the total bar carries the text.
         if busy:
-            self.progress.setRange(0, 0)
+            self.file_progress.setRange(0, 0)
+            self.reset_bar(self.progress, self.tr('progress_total'))
+        else:
+            self.reset_bar(self.file_progress, self.tr('progress_file') + ' · ' + self.tr('progress_idle'))
+            self.reset_bar(self.progress, self.tr('progress_total') + ' · ' + self.tr('progress_idle'))
         self.update_selection()
+
+    @staticmethod
+    def reset_bar(bar, text):
+        bar.setRange(0, 1)
+        bar.setValue(0)
+        bar.setFormat(text)
 
     def launch(self, operation, function, callback):
         self.operation = operation
+        self.estimator = Estimator()
         self.set_busy(True)
         self.worker = Worker(function, self)
         self.worker.result.connect(callback)
@@ -396,21 +447,23 @@ class DuplicateDialog(QDialog):
             self.progress.setRange(0, total)
             self.progress.setValue(completed)
             key = 'action_progress' if self.operation == 'execute' else 'dup_scan_progress'
-            self.progress.setFormat(self.tr(key, completed=completed, total=total) + ' · %p%')
-        else:
-            self.progress.setRange(0, 0)
+            self.progress.setFormat(self.tr('progress_total') + ' · ' + self.tr(key, completed=completed, total=total) + ' · %p%')
         if isinstance(detail, engine.FileProgress):
+            self.estimator.update(detail.phase, detail.path, detail.processed, detail.total)
             phase = self.tr('phase_' + detail.phase)
             self.status.setText(phase + (' · ' + detail.path if detail.path else ''))
             if detail.total > 0:
                 self.file_progress.setRange(0, 1000)
                 self.file_progress.setValue(min(1000, detail.processed * 1000 // detail.total))
-                self.file_progress.setFormat(phase + ' · ' + self.tr('byte_progress', done=f'{detail.processed / 1024**2:.1f}', total=f'{detail.total / 1024**2:.1f}') + ' · %p%')
-                self.file_progress.show()
+                text = (self.tr('progress_file') + ' · ' + phase + ' · ' + self.tr('byte_progress', done=f'{detail.processed / 1024**2:.1f}', total=f'{detail.total / 1024**2:.1f}') + ' · %p%')
+                speed = self.estimator.speed()
+                if speed is not None:
+                    text += ' · ' + self.tr('speed', speed=size_text(speed))
+                self.file_progress.setFormat(text)
             else:
-                self.file_progress.hide()
+                self.file_progress.setRange(0, 0)
         else:
-            self.file_progress.hide()
+            self.file_progress.setRange(0, 0)
             self.status.setText(str(detail))
 
     def executed(self, result):
