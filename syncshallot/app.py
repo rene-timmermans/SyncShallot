@@ -265,32 +265,32 @@ class MainWindow(QMainWindow):
         self.duplicates_button = QPushButton(self.tr('dup_open'))
         self.duplicates_button.clicked.connect(self.open_duplicates)
         header.addWidget(self.duplicates_button)
+        # Same inner line as the controls inside the frames below.
+        header.setContentsMargins(10, 0, 10, 0)
         outer.addLayout(header)
 
-        # One grid for both folders and the two choices, so fields, combo boxes and the
-        # buttons/labels beside them share the same columns, matching the panes below.
+        # Four framed boxes in two equal columns: the folders on top, direction and
+        # comparison below. Titles sit in the frame; columns match the panes below.
         self.config = QWidget()
         options = QGridLayout(self.config)
         options.setContentsMargins(0, 0, 0, 0)
-        options.setHorizontalSpacing(6)
-        options.setVerticalSpacing(4)
+        # 3 px between the columns, the width of the splitter handle between the panes.
+        options.setHorizontalSpacing(3)
+        options.setVerticalSpacing(2)
         self.left = QLineEdit(str(self.settings.value("left", "")))
         self.right = QLineEdit(str(self.settings.value("right", "")))
         self.path_groups = []
         self.browse_buttons = []
-        title_font = self.font()
-        title_font.setBold(True)
         for side, (name, field) in enumerate((("left", self.left), ("right", self.right))):
-            column = 0 if side == 0 else 2
-            title = QLabel(self.tr(name))
-            title.setFont(title_font)
-            self.path_groups.append(title)
-            options.addWidget(title, 0, column, 1, 2)
-            options.addWidget(field, 1, column)
+            group = QGroupBox(self.tr(name))
+            self.path_groups.append(group)
+            box = QHBoxLayout(group)
+            box.addWidget(field, 1)
             button = QPushButton(self.tr("browse"))
             button.clicked.connect(lambda checked=False, field=field: self.browse(field))
             self.browse_buttons.append(button)
-            options.addWidget(button, 1, column + 1)
+            box.addWidget(button)
+            options.addWidget(group, 0, side)
         self.mode = QComboBox()
         for key in MODES:
             self.mode.addItem(self.tr(key), key)
@@ -301,16 +301,14 @@ class MainWindow(QMainWindow):
         self.method.addItem(self.tr("thorough"), True)
         self.method.addItem(self.tr("quick"), False)
         self.method.setCurrentIndex(int(self.settings.value("quick", 0)))
-        self.choice_labels = []
-        for column, (key, combo) in ((0, ("direction", self.mode)), (2, ("scan_method", self.method))):
-            label = QLabel(self.tr(key))
-            label.setBuddy(combo)
-            self.choice_labels.append(label)
-            options.addWidget(combo, 2, column)
-            options.addWidget(label, 2, column + 1)
-        # Equal halves, so the right half starts where the right pane does.
+        self.choice_groups = []
+        for side, (key, combo) in enumerate((("direction", self.mode), ("scan_method", self.method))):
+            group = QGroupBox(self.tr(key))
+            self.choice_groups.append(group)
+            QHBoxLayout(group).addWidget(combo)
+            options.addWidget(group, 1, side)
         options.setColumnStretch(0, 1)
-        options.setColumnStretch(2, 1)
+        options.setColumnStretch(1, 1)
         outer.addWidget(self.config)
 
         self.options_dialog = QDialog(self)
@@ -361,9 +359,8 @@ class MainWindow(QMainWindow):
         options_buttons.rejected.connect(self.options_dialog.reject)
         preferences.addWidget(options_buttons)
 
-        self.action_bar = QWidget()
+        self.action_bar = QGroupBox(self.tr("results"))
         actions = QHBoxLayout(self.action_bar)
-        actions.setContentsMargins(0, 0, 0, 0)
         self.compare_button = QPushButton(self.tr("compare"))
         self.compare_button.setProperty("primary", True)
         self.review_button = QPushButton(self.tr("review"))
@@ -417,10 +414,10 @@ class MainWindow(QMainWindow):
         self.views[0].verticalScrollBar().valueChanged.connect(self.views[1].verticalScrollBar().setValue)
         self.views[1].verticalScrollBar().valueChanged.connect(self.views[0].verticalScrollBar().setValue)
         outer.addWidget(self.splitter, 1)
-        self.batch_bar = QWidget()
+        # Bottom row in the same two columns as the boxes above and the panes:
+        # row actions on the left, progress with Stop on the right.
+        self.batch_bar = QGroupBox(self.tr("selected"))
         batch = QHBoxLayout(self.batch_bar)
-        batch.setContentsMargins(0, 0, 0, 0)
-        batch.addWidget(QLabel(self.tr("selected")))
         self.batch_action = QComboBox()
         for key in ("skip", "copy_right", "copy_left", "isolate", "delete"):
             self.batch_action.addItem(self.tr(key), key)
@@ -428,31 +425,37 @@ class MainWindow(QMainWindow):
         self.batch_apply = QPushButton(self.tr("apply"))
         self.batch_apply.clicked.connect(self.apply_actions)
         batch.addWidget(self.batch_apply)
-        outer.addWidget(self.batch_bar)
-        bottom = QHBoxLayout()
-        progress_box = QVBoxLayout()
-        self.progress_label = QLabel()
-        self.progress_label.hide()
-        self.progress = QProgressBar()
-        self.progress.hide()
+        self.progress_group = QGroupBox(self.tr("progress"))
+        box = QHBoxLayout(self.progress_group)
+        bars = QVBoxLayout()
+        bars.setSpacing(3)
+        # Current file on top, the overall total underneath. Both stay in place when idle,
+        # so nothing shifts when a task starts.
         self.file_progress = QProgressBar()
-        self.file_progress.hide()
-        # Current file on top, the overall total (with its scan label) underneath.
-        progress_box.addWidget(self.file_progress)
-        progress_box.addWidget(self.progress_label)
-        progress_box.addWidget(self.progress)
-        bottom.addLayout(progress_box, 1)
+        self.progress = QProgressBar()
+        bars.addWidget(self.file_progress)
+        bars.addWidget(self.progress)
+        box.addLayout(bars, 1)
         self.stop_button = QPushButton(self.tr("stop"))
         self.stop_button.setEnabled(False)
         self.stop_button.clicked.connect(self.stop)
-        bottom.addWidget(self.stop_button)
+        box.addWidget(self.stop_button)
+        bottom = QGridLayout()
+        bottom.setHorizontalSpacing(3)
+        bottom.addWidget(self.batch_bar, 0, 0)
+        bottom.addWidget(self.progress_group, 0, 1)
+        bottom.setColumnStretch(0, 1)
+        bottom.setColumnStretch(1, 1)
         outer.addLayout(bottom)
         # Buttons and labels at the end of each row form one equally wide column.
-        side = [*self.browse_buttons, *self.choice_labels, self.batch_apply, self.stop_button]
+        side = [*self.browse_buttons, self.batch_apply, self.stop_button]
         width = max(widget.sizeHint().width() for widget in side)
         for widget in side:
             widget.setFixedWidth(width)
-        self.filter.setMinimumWidth(width)
+        # The filter and the duplicates button form one column on the inner line.
+        wide = max(self.filter.sizeHint().width(), self.duplicates_button.sizeHint().width())
+        self.filter.setFixedWidth(wide)
+        self.duplicates_button.setFixedWidth(wide)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(250)
@@ -501,6 +504,7 @@ class MainWindow(QMainWindow):
         self.recovery_enabled.toggled.connect(self.recovery_toggled)
         self.recovery_toggled(self.recovery_enabled.isChecked())
         self.mode_changed()
+        self.set_busy(False)
         # Start on the primary action instead of the first button in the window.
         self.compare_button.setFocus()
         self.statusBar().showMessage(self.tr("ready"))
@@ -577,7 +581,7 @@ class MainWindow(QMainWindow):
         mode = self.mode.currentData()
         for side, group in enumerate(self.path_groups):
             role = "both_role" if mode == "two_way" else "protected_role" if (side == 0) == (mode == "left_to_right") else "target_role"
-            group.setText(self.tr("left" if side == 0 else "right") + " · " + self.tr(role))
+            group.setTitle(self.tr("left" if side == 0 else "right") + " · " + self.tr(role))
         self.invalidate()
 
     def filter_rows(self, *_):
@@ -632,13 +636,21 @@ class MainWindow(QMainWindow):
         for action in self.file_actions:
             action.setEnabled(not busy)
         self.stop_button.setEnabled(busy)
-        self.progress.setVisible(busy)
-        self.progress_label.setVisible(busy)
-        self.file_progress.hide()
         if busy:
-            self.progress.setRange(0, 0)
-            self.progress_label.setText(self.tr("scan_progress"))
+            # Unknown total: plain text instead of an invented percentage. A busy indicator
+            # draws no text, so activity shows on the file bar until bytes are reported.
+            self.reset_bar(self.progress, self.tr("progress_total") + " · " + self.tr("scan_progress"))
+            self.file_progress.setRange(0, 0)
+        else:
+            self.reset_bar(self.file_progress, self.tr("progress_file") + " · " + self.tr("progress_idle"))
+            self.reset_bar(self.progress, self.tr("progress_total") + " · " + self.tr("progress_idle"))
         self.review_button.setEnabled(not busy and self.plan is not None)
+
+    @staticmethod
+    def reset_bar(bar, text):
+        bar.setRange(0, 1)
+        bar.setValue(0)
+        bar.setFormat(text)
 
     def launch(self, function, callback, execution_total=None):
         self.set_busy(True)
@@ -669,7 +681,6 @@ class MainWindow(QMainWindow):
                 self.progress.setRange(0, total)
                 self.progress.setValue(completed)
             self.progress.setFormat(text)
-            self.progress_label.hide()
         if isinstance(detail, engine.FileProgress):
             phase = self.tr("phase_" + detail.phase)
             message = phase + (" · " + detail.path if detail.path else "")
@@ -682,12 +693,11 @@ class MainWindow(QMainWindow):
                 if speed is not None:
                     text += " · " + self.tr("speed", speed=readable_bytes(speed))
                 self.file_progress.setFormat(text)
-                self.file_progress.show()
             else:
-                self.file_progress.hide()
+                self.file_progress.setRange(0, 0)
             self.statusBar().showMessage(message)
         else:
-            self.file_progress.hide()
+            self.file_progress.setRange(0, 0)
             self.statusBar().showMessage(str(detail))
 
     def start_compare(self):
@@ -906,6 +916,9 @@ class MainWindow(QMainWindow):
                                         max(220, view.viewport().width() - 105 - 150 - 190 - 2))
                 # A restored layout must never lock the path column again.
                 header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+                # The last visible column fills the pane, so the grid reaches its right edge.
+                # Set after restoreState, which would bring back an older saved value.
+                header.setStretchLastSection(True)
             self._columns_initialized = True
 
 
