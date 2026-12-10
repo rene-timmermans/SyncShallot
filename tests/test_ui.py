@@ -315,6 +315,45 @@ class InterfaceTests(unittest.TestCase):
         self.app.processEvents()
         self.assertIs(self.window.focusWidget(), self.window.compare_button)
 
+    def test_execution_progress_shows_speed_and_remaining_time(self):
+        from syncshallot.progress import Estimator
+        clock = [0.0]
+        self.window.estimator = Estimator(total=200 * 1024 * 1024 * 1024, clock=lambda: clock[0])
+        mib = 1024 * 1024
+        self.window.show_progress((0, 2, engine.FileProgress("copy", "big.vhdx", 0, 2048 * mib)))
+        self.assertNotIn("/s", self.window.file_progress.format())
+        self.assertNotIn("nog ca.", self.window.progress.format())
+        clock[0] = 10
+        self.window.show_progress((0, 2, engine.FileProgress("copy", "big.vhdx", 1024 * mib, 2048 * mib)))
+        self.assertIn("102.40 MiB/s", self.window.file_progress.format())
+        # 199 GiB left at 102.4 MiB/s is 1990 seconds.
+        self.assertIn("nog ca. 33 min", self.window.progress.format())
+        self.assertTrue(self.window.progress.format().startswith("Totaal · 0 van 2 acties voltooid"))
+        self.assertTrue(self.window.file_progress.format().startswith("Huidig bestand · Kopiëren · "))
+        self.assertEqual(self.window.progress.maximum(), 1000)
+        self.assertEqual(self.window.progress.value(), 5)
+
+    def test_readable_duration(self):
+        from syncshallot.app import readable_duration
+        tr = Translator("nl")
+        self.assertEqual(readable_duration(20, tr), "minder dan een minuut")
+        self.assertEqual(readable_duration(29 * 60 + 40, tr), "30 min")
+        self.assertEqual(readable_duration(72 * 60, tr), "1 u 12 min")
+
+    def test_stop_by_user_is_reported_in_the_interface_language(self):
+        try:
+            try:
+                raise engine.Cancelled("cancelled")
+            except engine.Cancelled as cancelled:
+                raise engine.SafetyError("cancelled\nCompleted: 2/8") from cancelled
+        except engine.SafetyError as error:
+            wrapped = error
+        with patch.object(QMessageBox, 'exec', return_value=QMessageBox.StandardButton.Ok):
+            self.window.failed(wrapped)
+        log = self.window.log.toPlainText()
+        self.assertIn("Gestopt op jouw verzoek.\nCompleted: 2/8", log)
+        self.assertNotIn("cancelled", log)
+
     def test_worker_preserves_recovery_error_context(self):
         error = engine.RecoveryFolderError('/old-drive/recovery', 'Permission denied')
         def fail(*_):
