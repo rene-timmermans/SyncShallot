@@ -12,7 +12,7 @@ Je kiest zelf wat je bijwerkt, apart zet of verwijdert. De bron blijft standaard
 
 ![Twee mappen vergelijken met SyncShallot](docs/screenshots/syncshallot.png)
 
-De huidige versie is **1.2.0**.
+De huidige versie is **1.3.0**.
 
 ## Wat het kan
 
@@ -68,11 +68,11 @@ Daarna staat SyncShallot in het toepassingenmenu, of start je het met `syncshall
 
 Voer het installatiecommando uit in de map waarin je het pakket hebt gedownload.
 
-| Distributie | Download 1.2.0 | Installeren | Verwijderen |
+| Distributie | Download 1.3.0 | Installeren | Verwijderen |
 |---|---|---|---|
-| Arch Linux | [Arch-pakket](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.2.0/syncshallot-1.2.0-1-any.pkg.tar.zst) | `sudo pacman -U ./syncshallot-1.2.0-1-any.pkg.tar.zst` | `sudo pacman -R syncshallot` |
-| Debian 13 / Ubuntu 26.04 of nieuwer | [Debian/Ubuntu (.deb)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.2.0/syncshallot_1.2.0-1_all.deb) | `sudo apt install ./syncshallot_1.2.0-1_all.deb` | `sudo apt remove syncshallot` |
-| Fedora | [Fedora (.rpm)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.2.0/syncshallot-1.2.0-1.noarch.rpm) | `sudo dnf install ./syncshallot-1.2.0-1.noarch.rpm` | `sudo dnf remove syncshallot` |
+| Arch Linux | [Arch-pakket](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.0/syncshallot-1.3.0-1-any.pkg.tar.zst) | `sudo pacman -U ./syncshallot-1.3.0-1-any.pkg.tar.zst` | `sudo pacman -R syncshallot` |
+| Debian 13 / Ubuntu 26.04 of nieuwer | [Debian/Ubuntu (.deb)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.0/syncshallot_1.3.0-1_all.deb) | `sudo apt install ./syncshallot_1.3.0-1_all.deb` | `sudo apt remove syncshallot` |
+| Fedora | [Fedora (.rpm)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.0/syncshallot-1.3.0-1.noarch.rpm) | `sudo dnf install ./syncshallot-1.3.0-1.noarch.rpm` | `sudo dnf remove syncshallot` |
 
 Op Ubuntu moet de universe-pakketbron ingeschakeld zijn. De Debian/Ubuntu-pakketten zijn niet geschikt voor Ubuntu 24.04 en Debian 12.
 
@@ -83,6 +83,8 @@ Kies een andere taal via **Opties → Taal**. De keuze blijft bij de volgende st
 de handleiding is beschikbaar in dezelfde taal.
 
 ## Wat er nieuw is
+
+**[1.3.0](https://github.com/rene-timmermans/SyncShallot/releases/tag/v1.3.0)** Tijdens het uitvoeren zie je de snelheid en de geschatte resterende tijd. De voortgangsbalken hebben een duidelijk label: het huidige bestand boven, het totaal eronder.
 
 **[1.2.0](https://github.com/rene-timmermans/SyncShallot/releases/tag/v1.2.0)** Herstelkopieën en isoleren kun je uitschakelen als je ze niet nodig hebt, een leeggemaakt herstelpad blijft leeg en bij te weinig ruimte zie je hoeveel er nodig is. Knoppen hebben geen stippellijn meer.
 

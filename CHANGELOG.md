@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 1.3.0 — 10 december 2026
+
+- Tijdens het uitvoeren toont de voortgang de actuele snelheid en de geschatte resterende tijd. Het totaalpercentage is gebaseerd op de bytes die nog gekopieerd en gecontroleerd moeten worden, in plaats van op het aantal acties.
+- De voortgangsbalken heten nu Huidig bestand en Totaal, en het huidige bestand staat bovenaan.
+- Een stop op verzoek wordt in de gekozen taal gemeld in plaats van als "cancelled".
+
 ## 1.2.0 — 10 december 2026
 
 - Herstelkopieën en isoleren zijn uit te schakelen onder Opties → Instellingen…. Overschreven bestanden worden dan direct vervangen, zonder herstelmap of logboek; nieuwe kopieën worden nog steeds gecontroleerd.

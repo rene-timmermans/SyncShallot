@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from . import __version__, engine
+from .progress import Estimator, planned_bytes
 from .i18n import LANGUAGES, Translator
 
 ICON = Path(__file__).parent / "assets" / "syncshallot.png"
@@ -46,6 +47,15 @@ def readable_size(entry, tr):
     if entry.kind == "dir":
         return tr("folder")
     return readable_bytes(entry.size)
+
+
+def readable_duration(seconds, tr):
+    minutes = round(seconds / 60)
+    if minutes < 1:
+        return tr("duration_short")
+    if minutes < 60:
+        return tr("duration_m", m=minutes)
+    return tr("duration_hm", h=minutes // 60, m=minutes % 60)
 
 
 def readable_bytes(value):
@@ -235,6 +245,7 @@ class MainWindow(QMainWindow):
         self.pending_rescan = False
         self._columns_initialized = False
         self.last_recovery = ""
+        self.estimator = Estimator()
         self.manual_window = None
         self.setWindowTitle("SyncShallot")
         self.setWindowIcon(QIcon(str(ICON)))
@@ -411,13 +422,14 @@ class MainWindow(QMainWindow):
         progress_box = QVBoxLayout()
         self.progress_label = QLabel()
         self.progress_label.hide()
-        progress_box.addWidget(self.progress_label)
         self.progress = QProgressBar()
         self.progress.hide()
-        progress_box.addWidget(self.progress)
         self.file_progress = QProgressBar()
         self.file_progress.hide()
+        # Current file on top, the overall total (with its scan label) underneath.
         progress_box.addWidget(self.file_progress)
+        progress_box.addWidget(self.progress_label)
+        progress_box.addWidget(self.progress)
         bottom.addLayout(progress_box, 1)
         self.stop_button = QPushButton(self.tr("stop"))
         self.stop_button.setEnabled(False)
@@ -624,10 +636,22 @@ class MainWindow(QMainWindow):
 
     def show_progress(self, update):
         completed, total, detail = update
+        if isinstance(detail, engine.FileProgress):
+            self.estimator.update(detail.phase, detail.path, detail.processed, detail.total)
         if total is not None and total > 0:
-            self.progress.setRange(0, total)
-            self.progress.setValue(completed)
-            self.progress.setFormat(self.tr("action_progress", completed=completed, total=total) + " · %p%")
+            text = self.tr("progress_total") + " · " + self.tr("action_progress", completed=completed, total=total) + " · %p%"
+            fraction = self.estimator.fraction()
+            if fraction is not None:
+                # Bytes, not action count, so the percentage matches the remaining time.
+                self.progress.setRange(0, 1000)
+                self.progress.setValue(int(fraction * 1000))
+                remaining = self.estimator.remaining()
+                if remaining is not None and completed < total:
+                    text += " · " + self.tr("eta", time=readable_duration(remaining, self.tr))
+            else:
+                self.progress.setRange(0, total)
+                self.progress.setValue(completed)
+            self.progress.setFormat(text)
             self.progress_label.hide()
         if isinstance(detail, engine.FileProgress):
             phase = self.tr("phase_" + detail.phase)
@@ -635,8 +659,12 @@ class MainWindow(QMainWindow):
             if detail.total > 0:
                 self.file_progress.setRange(0, 1000)
                 self.file_progress.setValue(min(1000, detail.processed * 1000 // detail.total))
-                self.file_progress.setFormat(phase + " · " + self.tr("byte_progress",
-                    done=f"{detail.processed / (1024 * 1024):.1f}", total=f"{detail.total / (1024 * 1024):.1f}") + " · %p%")
+                text = self.tr("progress_file") + " · " + phase + " · " + self.tr("byte_progress",
+                    done=f"{detail.processed / (1024 * 1024):.1f}", total=f"{detail.total / (1024 * 1024):.1f}") + " · %p%"
+                speed = self.estimator.speed()
+                if speed is not None:
+                    text += " · " + self.tr("speed", speed=readable_bytes(speed))
+                self.file_progress.setFormat(text)
                 self.file_progress.show()
             else:
                 self.file_progress.hide()
@@ -660,6 +688,7 @@ class MainWindow(QMainWindow):
         self.summary.setText(self.tr("scanning"))
         self.statusBar().showMessage(self.tr("scanning"))
         self.save_settings()
+        self.estimator = Estimator()
         self.launch(lambda cancel, progress: engine.compare(left, right, mode, thorough, excludes, cancel, progress), self.compared)
 
     def compared(self, plan):
@@ -683,6 +712,7 @@ class MainWindow(QMainWindow):
         self.summary.setText(self.tr("working"))
         self.save_settings()
         allow_left = self.unlock.isChecked()
+        self.estimator = Estimator(planned_bytes(plan, recovery is not None))
         self.launch(lambda cancel, progress: engine.execute(plan, recovery, cancel, progress,
             allow_permanent_delete=any(r.action == "delete" for r in plan.rows), allow_left_changes=allow_left),
             self.executed, sum(r.action != "skip" for r in plan.rows))
@@ -701,6 +731,8 @@ class MainWindow(QMainWindow):
         recovery_problem = isinstance(error, engine.RecoveryFolderError)
         space_problem = isinstance(error, engine.RecoverySpaceError)
         message = str(error)
+        if isinstance(error, engine.Cancelled) or isinstance(getattr(error, "__cause__", None), engine.Cancelled):
+            message = self.tr("stopped_by_user") + message.removeprefix("cancelled")
         self.pending_rescan = False
         self.invalidate()
         title = self.tr("recovery_error") if recovery_problem else self.tr("recovery_space_error") if space_problem else self.tr("error")
