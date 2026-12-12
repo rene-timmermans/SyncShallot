@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 1.3.4 — 12 december 2026
+
+- Zelfstandige Windows x64-installer voor dezelfde synchronisatie, duplicatencontrole en offline hulp.
+
 ## 1.3.3 — 10 december 2026
 
 - Cosmetisch: Dubbele bestanden zoeken heeft dezelfde kaderopbouw als het hoofdvenster, met Te controleren map en Herstel- en isolatiemap naast elkaar, een kader Resultaten en onderaan de keuzes naast Voortgang met Stoppen.

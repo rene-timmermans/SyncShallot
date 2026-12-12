@@ -12,7 +12,7 @@ Je kiest zelf wat je bijwerkt, apart zet of verwijdert. De bron blijft standaard
 
 ![Twee mappen vergelijken met SyncShallot](docs/screenshots/syncshallot.png)
 
-De huidige versie is **1.3.3**.
+De huidige versie is **1.3.4**.
 
 ## Wat het kan
 
@@ -61,18 +61,20 @@ De huidige versie is **1.3.3**.
 
 ## Installeren
 
-Download het pakket voor jouw distributie bij de nieuwste
+**Windows 10 en 11 (x64)** — Open de [Windows-installer (.exe)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.4/syncshallot-1.3.4-windows-x64-setup.exe) en start SyncShallot via het startmenu. Python en Qt zijn inbegrepen.
+
+**Linux** — Download het pakket voor jouw distributie bij de nieuwste
 [release](https://github.com/rene-timmermans/SyncShallot/releases/latest).
 Je pakketbeheerder installeert de benodigde onderdelen automatisch mee.
 Daarna staat SyncShallot in het toepassingenmenu, of start je het met `syncshallot`.
 
 Voer het installatiecommando uit in de map waarin je het pakket hebt gedownload.
 
-| Distributie | Download 1.3.3 | Installeren | Verwijderen |
+| Distributie | Download 1.3.4 | Installeren | Verwijderen |
 |---|---|---|---|
-| Arch Linux | [Arch-pakket](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.3/syncshallot-1.3.3-1-any.pkg.tar.zst) | `sudo pacman -U ./syncshallot-1.3.3-1-any.pkg.tar.zst` | `sudo pacman -R syncshallot` |
-| Debian 13 / Ubuntu 26.04 of nieuwer | [Debian/Ubuntu (.deb)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.3/syncshallot_1.3.3-1_all.deb) | `sudo apt install ./syncshallot_1.3.3-1_all.deb` | `sudo apt remove syncshallot` |
-| Fedora | [Fedora (.rpm)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.3/syncshallot-1.3.3-1.noarch.rpm) | `sudo dnf install ./syncshallot-1.3.3-1.noarch.rpm` | `sudo dnf remove syncshallot` |
+| Arch Linux | [Arch-pakket](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.4/syncshallot-1.3.4-1-any.pkg.tar.zst) | `sudo pacman -U ./syncshallot-1.3.4-1-any.pkg.tar.zst` | `sudo pacman -R syncshallot` |
+| Debian 13 / Ubuntu 26.04 of nieuwer | [Debian/Ubuntu (.deb)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.4/syncshallot_1.3.4-1_all.deb) | `sudo apt install ./syncshallot_1.3.4-1_all.deb` | `sudo apt remove syncshallot` |
+| Fedora | [Fedora (.rpm)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.4/syncshallot-1.3.4-1.noarch.rpm) | `sudo dnf install ./syncshallot-1.3.4-1.noarch.rpm` | `sudo dnf remove syncshallot` |
 
 Op Ubuntu moet de universe-pakketbron ingeschakeld zijn. De Debian/Ubuntu-pakketten zijn niet geschikt voor Ubuntu 24.04 en Debian 12.
 
@@ -83,6 +85,8 @@ Kies een andere taal via **Opties → Taal**. De keuze blijft bij de volgende st
 de handleiding is beschikbaar in dezelfde taal.
 
 ## Wat er nieuw is
+
+**[1.3.4](https://github.com/rene-timmermans/SyncShallot/releases/tag/v1.3.4)** Windows x64-installer met de toepassing en de offline handleiding.
 
 **[1.3.3](https://github.com/rene-timmermans/SyncShallot/releases/tag/v1.3.3)** Cosmetische verbeteringen: Dubbele bestanden zoeken heeft dezelfde kaderopbouw als het hoofdvenster, en de onderste schuifbalk verschijnt alleen nog als de kolommen niet passen.
 

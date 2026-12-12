@@ -49,7 +49,7 @@ class Plan:
 @contextmanager
 def checked_file(root, relative, entry):
     with fs.parent_fd(root, relative) as (parent, name):
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        fd = fs.disk.open_read(parent, name)
         try:
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or fs.signature(info) != entry.sig:
@@ -115,7 +115,7 @@ def revalidate(plan, cancel=None, progress=None):
 
 def find(root, excludes=(), cancel=None, progress=None):
     root = Path(root).expanduser().resolve(strict=True)
-    if not root.is_dir() or root == Path('/'):
+    if not root.is_dir() or fs.is_system_root(root):
         raise fs.SafetyError("Choose an existing directory other than the filesystem root")
     original = fs.signature(root.stat())
     entries = fs.scan(root, False, excludes, cancel, progress)
@@ -269,9 +269,9 @@ def execute(plan, recovery_base, cancel=None, progress=None, allow_permanent_del
             fs._expect(plan.root, group.keeper, plan.entries[group.keeper])
             fs._expect(plan.root, path, plan.entries[path])
             with fs.parent_fd(plan.root, path) as (fd, name):
-                os.unlink(name, dir_fd=fd)
+                fs.disk.unlink(fd, name)
                 completed += 1
-                os.fsync(fd)
+                fs.disk.sync_directory(fd)
             archive.record(event='operation_complete', path=path, action=action, kept=group.keeper)
             if progress:
                 progress(completed, len(selected), path)

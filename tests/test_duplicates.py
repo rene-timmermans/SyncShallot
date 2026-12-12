@@ -215,15 +215,9 @@ class DuplicateTests(unittest.TestCase):
         self.assertTrue(all((self.root / p).exists() for p in plan.groups[0].files))
 
     def test_error_after_unlink_reports_actual_completed_count_and_recovery(self):
-        import stat
         plan = self.pair()
         plan.actions['backup/renamed.jpg'] = 'isolate'
-        real_sync = os.fsync
-        def sync(fd):
-            if stat.S_ISDIR(os.fstat(fd).st_mode):
-                raise OSError('directory sync failed')
-            return real_sync(fd)
-        with patch.object(d.os, 'fsync', side_effect=sync):
+        with patch.object(fs.disk, 'sync_directory', side_effect=OSError('directory sync failed')):
             with self.assertRaises(d.CleanupError) as raised:
                 d.execute(plan, self.recovery)
         self.assertEqual(raised.exception.completed, 1)

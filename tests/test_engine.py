@@ -400,6 +400,35 @@ class EngineTests(unittest.TestCase):
         self.assertFalse((self.right / "old").exists())
         self.assertEqual((Path(result["recovery"]) / "isolated/right/old/sub/file").read_bytes(), b"hello")
 
+    @unittest.skipUnless(os.name == "nt", "Windows filename matching")
+    def test_windows_case_and_nested_paths(self):
+        self.put(self.left, "Fotos/Jaar/Foto.JPG", b"new")
+        self.put(self.right, "fotos/jaar/foto.jpg", b"old")
+        self.put(self.right, "fotos/jaar/Extra.JPG", b"extra")
+        plan = self.plan(mode="two_way")
+        next(row for row in plan.rows if row.status == "different").action = "copy_right"
+        self.run_plan(plan, allow_left_changes=True)
+        self.assertEqual((self.right / "fotos/jaar/foto.jpg").read_bytes(), b"new")
+        self.assertEqual((self.left / "Fotos/Jaar/Extra.JPG").read_bytes(), b"extra")
+        self.assertTrue(all(row.status == "same" for row in self.plan().rows))
+
+    @unittest.skipUnless(os.name == "nt", "Windows directory junctions")
+    def test_junction_skipped_and_rejected_for_recovery(self):
+        import subprocess
+        external = self.base / "outside"
+        external.mkdir()
+        (external / "unique").write_bytes(b"keep")
+        junction = self.right / "junction"
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(external)], check=True)
+        self.put(self.left, "new")
+        plan = self.plan()
+        self.assertEqual(next(r for r in plan.rows if r.path == "junction").status, "unsupported")
+        self.assertFalse(any("unique" in r.path for r in plan.rows))
+        with self.assertRaises(e.RecoveryFolderError):
+            e.execute(plan, junction / "recovery")
+        self.assertEqual((external / "unique").read_bytes(), b"keep")
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "POSIX named pipes")
     def test_special_file_skipped(self):
         os.mkfifo(self.left / "pipe")
         self.assertEqual(self.plan().rows[0].status, "unsupported")
@@ -435,7 +464,7 @@ class EngineTests(unittest.TestCase):
         result = self.run_plan(plan)
         isolated = Path(result["recovery"]) / "isolated/right"
         self.assertEqual((isolated / "Diversen/Muziek/sub/track.mp3").read_bytes(), b"extra music")
-        self.assertEqual({str(p.relative_to(isolated)) for p in isolated.rglob('*') if p.is_dir()},
+        self.assertEqual({p.relative_to(isolated).as_posix() for p in isolated.rglob('*') if p.is_dir()},
                          {"Diversen", "Diversen/Muziek", "Diversen/Muziek/sub"})
         self.assertFalse((self.right / "Diversen").exists())
         self.assertEqual((self.left / "keep").read_bytes(), b"hello")
@@ -449,9 +478,10 @@ class EngineTests(unittest.TestCase):
         self.assertEqual((self.right / "unexpected").read_bytes(), b"old")
 
     def test_unicode_and_newlines_in_names_remain_literal(self):
-        self.put(self.left, "Sjalot ♥/film\n4k.mkv")
+        name = "Sjalot ♥/film 4k.mkv" if os.name == "nt" else "Sjalot ♥/film\n4k.mkv"
+        self.put(self.left, name)
         self.run_plan(self.plan())
-        self.assertTrue((self.right / "Sjalot ♥/film\n4k.mkv").is_file())
+        self.assertTrue((self.right / name).is_file())
 
     def test_progress_covers_copy_backup_verify_isolation_and_real_completion(self):
         self.put(self.left, "updated", b"new master")
