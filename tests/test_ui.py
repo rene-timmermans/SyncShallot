@@ -108,7 +108,9 @@ class InterfaceTests(unittest.TestCase):
         deadline = time.monotonic() + 20
         while self.window.worker is not None or self.window.pending_rescan:
             self.app.processEvents()
+            # Let the Python worker run, then dispatch queued Qt signals and rescans.
             time.sleep(0.005)
+            QTest.qWait(5)
             if time.monotonic() > deadline:
                 self.fail("Worker did not finish")
 
@@ -232,7 +234,7 @@ class InterfaceTests(unittest.TestCase):
 
     def test_recovery_defaults_on_with_standard_folder(self):
         self.assertTrue(self.window.recovery_enabled.isChecked())
-        self.assertTrue(self.window.recovery.text().endswith(".local/share/SyncShallot/recovery"))
+        self.assertEqual(Path(self.window.recovery.text()), Path.home() / ".local/share/SyncShallot/recovery")
 
     def test_switching_recovery_off_clears_isolation_and_is_remembered(self):
         plan = self.plan()

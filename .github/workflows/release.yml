@@ -200,6 +200,7 @@ jobs:
     env:
       VERSION: ${{ needs.source.outputs.version }}
       PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -236,7 +237,6 @@ jobs:
             if ($process.ExitCode -ne 0) { throw "$file exited with $($process.ExitCode)" }
           }
           RunChecked $installer "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dest`""
-          $env:QT_QPA_PLATFORM = 'windows'
           $env:SYNCSHALLOT_TEST_LOG = Join-Path $env:RUNNER_TEMP 'syncshallot-selftest.log'
           try { RunChecked "$dest\SyncShallot.exe" '--selftest' }
           finally { if (Test-Path $env:SYNCSHALLOT_TEST_LOG) { Get-Content $env:SYNCSHALLOT_TEST_LOG } }
