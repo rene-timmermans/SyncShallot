@@ -410,14 +410,21 @@ class InterfaceTests(unittest.TestCase):
         self.window.resize(1440, 900)
         self.window.show()
         self.app.processEvents()
+        # Create a fitting layout using the available native window size.
+        for view in self.window.views:
+            for column in range(view.horizontalHeader().count()):
+                view.setColumnWidth(column, view.viewport().width() // 8)
+        self.app.processEvents()
         self.window.sync_horizontal_scrollbars()
         off = Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         self.assertEqual([v.horizontalScrollBarPolicy() for v in self.window.views], [off, off])
-        self.window.views[0].setColumnWidth(0, 2000)
+        view = self.window.views[0]
+        fitting = view.columnWidth(0)
+        view.setColumnWidth(0, view.viewport().width() + 100)
         self.window.sync_horizontal_scrollbars()
         on = Qt.ScrollBarPolicy.ScrollBarAlwaysOn
         self.assertEqual([v.horizontalScrollBarPolicy() for v in self.window.views], [on, on])
-        self.window.views[0].setColumnWidth(0, 200)
+        view.setColumnWidth(0, fitting)
         self.window.sync_horizontal_scrollbars()
         self.assertEqual([v.horizontalScrollBarPolicy() for v in self.window.views], [off, off])
 
