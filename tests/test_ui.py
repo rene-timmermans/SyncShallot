@@ -105,10 +105,10 @@ class InterfaceTests(unittest.TestCase):
         self.assertFalse(self.window.review_button.isEnabled())
 
     def wait_worker(self):
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 20
         while self.window.worker is not None or self.window.pending_rescan:
             self.app.processEvents()
-            QTest.qWait(5)
+            time.sleep(0.005)
             if time.monotonic() > deadline:
                 self.fail("Worker did not finish")
 

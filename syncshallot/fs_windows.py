@@ -20,6 +20,7 @@ move_file.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD)
 move_file.restype = wintypes.BOOL
 OPEN_REPARSE_POINT = 0x00200000
 BACKUP_SEMANTICS = 0x02000000
+FILE_READ_ATTRIBUTES = 0x80
 GENERIC_READ = 0x80000000
 WRITE_THROUGH = 8
 REPLACE_EXISTING = 1
@@ -55,7 +56,17 @@ def reserved_name(name):
 
 def entry_stat(parent, name):
     # DirEntry.stat() on Windows omits file identity and hardlink counts.
-    return (parent / name).lstat()
+    path = parent / name
+    info = path.lstat()
+    if stat.S_ISREG(info.st_mode) and not info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        # Keep the same change-time semantics for snapshots and open files.
+        # CPython 3.13 path stat reports birth time in st_ctime on Windows.
+        fd = open_fd(path, FILE_READ_ATTRIBUTES)
+        try:
+            return os.fstat(fd)
+        finally:
+            os.close(fd)
+    return info
 
 
 def directory_stat(parent):
@@ -66,13 +77,17 @@ def readlink(parent, name):
     return os.readlink(parent / name)
 
 
-def open_read(parent, name):
-    handle = open_existing(parent / name, GENERIC_READ, 0)
+def open_fd(path, access):
+    handle = open_existing(path, access, 0)
     try:
         return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
     except BaseException:
         close_handle(handle)
         raise
+
+
+def open_read(parent, name):
+    return open_fd(parent / name, GENERIC_READ)
 
 
 def create_staged(parent, name):

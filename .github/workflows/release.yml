@@ -210,7 +210,13 @@ jobs:
         run: python -m pip install PySide6-Essentials==6.12.1 PyInstaller==6.22.3
       - name: Tests op Windows
         timeout-minutes: 5
-        run: python -m unittest discover -s tests -fv
+        run: |
+          $failed = $false
+          foreach ($module in Get-ChildItem tests/test_*.py) {
+            python -m unittest discover -s tests -p $module.Name -v
+            if ($LASTEXITCODE) { $failed = $true }
+          }
+          if ($failed) { exit 1 }
       - name: Zelfstandige app bundelen
         run: >
           python -m PyInstaller --noconfirm --onedir --windowed --name SyncShallot

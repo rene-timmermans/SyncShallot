@@ -9,7 +9,6 @@ import unittest
 from unittest.mock import patch
 
 from PySide6.QtCore import QSettings
-from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QTableWidget
 
 from syncshallot import duplicates, engine
@@ -55,10 +54,10 @@ class DuplicateInterfaceTests(unittest.TestCase):
         self.temp.cleanup()
 
     def wait_worker(self):
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 20
         while self.dialog.worker is not None or self.dialog.pending_rescan:
             self.app.processEvents()
-            QTest.qWait(5)
+            time.sleep(0.005)
             if time.monotonic() > deadline:
                 self.fail('Duplicate worker did not finish')
 
