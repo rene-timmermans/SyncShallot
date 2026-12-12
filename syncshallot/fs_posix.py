@@ -26,7 +26,7 @@ def create_staged(parent, name):
     return os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
 
 
-def set_metadata(fd, parent, name, sig):
+def set_metadata(fd, sig):
     os.fchmod(fd, stat.S_IMODE(sig[2]) & 0o777)
     os.utime(fd, ns=(sig[4], sig[4]))
 

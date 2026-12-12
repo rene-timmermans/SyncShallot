@@ -67,6 +67,16 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(self.plan(thorough=False).rows[0].status, "same")
         self.assertEqual(self.plan(thorough=True).rows[0].status, "different")
 
+    def test_copy_preserves_an_old_modification_time_for_fast_comparison(self):
+        src = self.put(self.left, "old.exe", b"\x00\x1a\r\n\xff")
+        old_time = 1_600_000_000_000_000_000
+        os.utime(src, ns=(old_time, old_time))
+        self.run_plan(self.plan())
+        target = self.right / src.name
+        self.assertEqual(target.read_bytes(), src.read_bytes())
+        self.assertEqual(target.stat().st_mtime_ns, src.stat().st_mtime_ns)
+        self.assertEqual(self.plan(thorough=False).rows[0].status, "same")
+
     def test_overwrite_is_backed_up_and_journalled(self):
         self.put(self.left, "movie", b"new")
         self.put(self.right, "movie", b"old")

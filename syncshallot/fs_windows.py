@@ -4,7 +4,7 @@ import ctypes
 from ctypes import wintypes
 import msvcrt
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import stat
 
 kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -47,6 +47,12 @@ def directory(path, parent=None):
         close_handle(handle)
 
 
+def reserved_name(name):
+    if hasattr(os.path, "isreserved"):
+        return os.path.isreserved(name)
+    return PureWindowsPath(name).is_reserved() or name.endswith((" ", ".")) or ":" in name
+
+
 def entry_stat(parent, name):
     # DirEntry.stat() on Windows omits file identity and hardlink counts.
     return (parent / name).lstat()
@@ -73,8 +79,7 @@ def create_staged(parent, name):
     return os.open(parent / name, os.O_BINARY | os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 
 
-def set_metadata(fd, parent, name, sig):
-    path = parent / name
+def set_metadata(path, sig):
     os.utime(path, ns=(sig[4], sig[4]))
     os.chmod(path, stat.S_IMODE(sig[2]))
 

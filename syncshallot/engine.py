@@ -13,7 +13,6 @@ import json
 import os
 from pathlib import Path
 import stat
-from pathlib import PureWindowsPath
 import shutil
 import threading
 import tempfile
@@ -154,8 +153,7 @@ def scan(root, thorough, excludes=(), cancel=None, progress=None):
                 rel = f"{prefix}/{item.name}" if prefix else item.name
                 if any(fnmatch.fnmatchcase(rel, p) or fnmatch.fnmatchcase(item.name, p) for p in excludes):
                     continue
-                if os.name == "nt" and (PureWindowsPath(item.name).is_reserved() or
-                                        item.name.endswith((" ", ".")) or ":" in item.name):
+                if os.name == "nt" and disk.reserved_name(item.name):
                     raise SafetyError(f"Unsupported Windows filename: {rel}")
                 before = disk.entry_stat(fd, item.name) if os.name == "nt" else item.stat(follow_symlinks=False)
                 mode = before.st_mode
@@ -355,10 +353,14 @@ def _copy(root, destination, rel, source, target, archive, cancel, progress=None
                         view = view[os.write(output_fd, view):]
                     if progress:
                         progress(FileProgress("copy", rel, processed, source.size))
-                disk.set_metadata(output_fd, dst_parent, temp, source.sig)
+                if os.name != "nt":
+                    disk.set_metadata(output_fd, source.sig)
                 os.fsync(output_fd)
             finally:
                 os.close(output_fd)
+            if os.name == "nt":
+                # Windows finalizes last-write time when the writer closes.
+                disk.set_metadata(dst_parent / temp, source.sig)
             if signature(os.fstat(source_fd)) != source.sig or (source.digest and digest.hexdigest() != source.digest):
                 raise SafetyError(f"Source changed during copy: {rel}")
             # Read back the staged copy before changing an existing destination.
