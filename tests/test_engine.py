@@ -382,7 +382,7 @@ class EngineTests(unittest.TestCase):
         self.put(self.right, "private/older")
         real = e.scan
         def scan(root, *args, **kwargs):
-            if Path(root) == self.left:
+            if Path(root) == self.left.resolve():
                 with self.deny("private"):
                     return real(root, *args, **kwargs)
             return real(root, *args, **kwargs)
