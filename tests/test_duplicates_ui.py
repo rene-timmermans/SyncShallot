@@ -157,6 +157,33 @@ class DuplicateInterfaceTests(unittest.TestCase):
         review.close()
         review.deleteLater()
 
+    def test_tooltip_shows_markup_in_names_literally(self):
+        group = self.plan.groups[0]
+        self.plan.entries['<img src="x">'] = self.plan.entries[group.keeper]
+        group.files += ('<img src="x">',)
+        self.plan.actions['<img src="x">'] = 'skip'
+        self.dialog.scanned(self.plan)
+        tooltip = self.dialog.items['<img src="x">'].toolTip(0)
+        self.assertNotIn('<img', tooltip)
+        self.assertIn('&lt;img', tooltip)
+
+    def test_only_reasons_that_occur_are_listed_as_skipped(self):
+        self.assertTrue(self.dialog.skipped.isHidden())
+        self.plan.skipped_empty, self.plan.skipped_aliases = 3, 2
+        self.dialog.scanned(self.plan)
+        self.assertEqual(self.dialog.skipped.text(),
+                         'Overgeslagen en niet ontdubbeld: paden naar hetzelfde bestand (2), lege bestanden (3).')
+
+    def test_deletion_permission_comes_from_the_typed_confirmation(self):
+        self.plan.actions['imports/copy-a.jpg'] = 'delete'
+        # An accepted dialog in which DELETE was not typed must not reach the files.
+        with patch.object(DuplicateReview, 'exec', return_value=QDialog.DialogCode.Accepted), \
+                patch.object(QMessageBox, 'exec', return_value=QMessageBox.StandardButton.Ok):
+            self.dialog.review()
+            self.wait_worker()
+        self.assertTrue((self.root / 'imports/copy-a.jpg').exists())
+        self.assertIn('explicit confirmation', self.dialog.log.toPlainText())
+
     def test_full_async_isolation_rescan_and_main_plan_invalidation(self):
         target = self.base / 'backup'
         target.mkdir()

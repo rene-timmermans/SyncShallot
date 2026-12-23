@@ -3,7 +3,7 @@
 Size narrows candidates, SHA-256 groups them, and byte comparisons verify equality.
 No mutation takes place while scanning. Every cleanup retains a designated keeper.
 """
-from collections import defaultdict
+from collections import Counter, defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 import json
@@ -42,6 +42,10 @@ class Plan:
     skipped_links: int = 0
     skipped_special: int = 0
     skipped_hardlinks: int = 0
+    skipped_aliases: int = 0
+    skipped_empty: int = 0
+    skipped_leftovers: int = 0
+    skipped_unreadable: int = 0
     actions: dict[str, str] = field(default_factory=dict)
     run_id: str = field(default_factory=lambda: time.strftime("duplicates-%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:8])
 
@@ -61,10 +65,22 @@ def checked_file(root, relative, entry):
             os.close(fd)
 
 
+def same_file(a, b):
+    """True when two entries are one file seen through two paths, not two copies.
+
+    A bind mount shows the same device and inode with a link count of 1. The same network
+    share mounted twice can have two device numbers, but inode, size and times still agree.
+    """
+    return a.sig[1] == b.sig[1] and (a.sig[0] == b.sig[0] or a.sig[3:] == b.sig[3:])
+
+
 def byte_equal(root, first, second, entries, cancel=None, progress=None):
     a, b = entries[first], entries[second]
     if a.size != b.size:
         return False
+    if same_file(a, b):
+        # Removing either path would remove the only copy.
+        raise fs.SafetyError(f"Both paths refer to the same file: {first} / {second}")
     with checked_file(root, first, a) as left, checked_file(root, second, b) as right:
         processed = 0
         if progress:
@@ -108,9 +124,14 @@ def revalidate(plan, cancel=None, progress=None):
         progress(fs.FileProgress('check', ''))
     current = fs.scan(plan.root, False, plan.excludes, cancel,
                       (lambda path: progress(fs.FileProgress('check', path))) if progress else None)
-    if current.keys() != plan.entries.keys() or any(current[p].sig != plan.entries[p].sig for p in current):
+    if current.keys() != plan.entries.keys() or any(fs.entry_changed(plan.entries[p], current[p]) for p in current):
         raise fs.SafetyError("Files changed after the duplicate scan. Scan again")
     _root_unchanged(plan, full=True)
+
+
+def _identities(entry):
+    # Hashable form of the two ways in which same_file recognises one file.
+    return ('device', *entry.sig[:2]), ('times', entry.sig[1], *entry.sig[3:])
 
 
 def find(root, excludes=(), cancel=None, progress=None):
@@ -127,14 +148,27 @@ def find(root, excludes=(), cancel=None, progress=None):
             plan.skipped_links += 1
         elif entry.kind == 'special':
             plan.skipped_special += 1
+        elif entry.kind == 'unreadable':
+            plan.skipped_unreadable += 1
+        elif fs.is_leftover(path, entry):
+            plan.skipped_leftovers += 1
         elif entry.kind == 'file':
             info = fs.inspect(root, path)
             if info is None or fs.signature(info) != entry.sig:
                 raise fs.SafetyError(f"File changed during scan: {path}")
             if info.st_nlink != 1:
                 plan.skipped_hardlinks += 1
+            elif entry.size == 0:
+                # Marker files matter by name and place, and removing them frees no space.
+                plan.skipped_empty += 1
             else:
                 sizes[entry.size].append(path)
+    # As with hard links, skip every path of a file that is visible more than once.
+    seen = Counter(key for paths in sizes.values() for path in paths for key in _identities(entries[path]))
+    for size, paths in sizes.items():
+        independent = [p for p in paths if all(seen[key] == 1 for key in _identities(entries[p]))]
+        plan.skipped_aliases += len(paths) - len(independent)
+        sizes[size] = independent
     candidates = sorted(path for paths in sizes.values() if len(paths) > 1 for path in paths)
     hashes = defaultdict(list)
     for index, path in enumerate(candidates):
@@ -143,10 +177,14 @@ def find(root, excludes=(), cancel=None, progress=None):
             if progress:
                 progress(index, len(candidates), detail)
         report(fs.FileProgress('duplicate_hash', path, 0, entry.size))
-        with checked_file(root, path, entry) as fd:
-            digest = fs.hash_fd(fd, cancel, lambda n: report(fs.FileProgress('duplicate_hash', path, n, entry.size)))
-        entries[path] = replace(entry, digest=digest)
-        hashes[(entry.size, digest)].append(path)
+        try:
+            with checked_file(root, path, entry) as fd:
+                digest = fs.hash_fd(fd, cancel, lambda n: report(fs.FileProgress('duplicate_hash', path, n, entry.size)))
+        except PermissionError:
+            plan.skipped_unreadable += 1
+        else:
+            entries[path] = replace(entry, digest=digest)
+            hashes[(entry.size, digest)].append(path)
         if progress:
             progress(index + 1, len(candidates), path)
     # Even a SHA-256 collision must never turn a unique file into a removable duplicate.

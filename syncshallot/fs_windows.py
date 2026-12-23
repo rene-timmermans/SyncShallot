@@ -108,12 +108,30 @@ def install_new(parent, temp, name):
     move(parent, temp, name, 0)
 
 
+@contextmanager
+def writable(path):
+    """Windows refuses to replace or remove an item with the read-only attribute, which copies
+    inherit from their source. Clear it for one operation and restore it if that fails."""
+    attributes = path.lstat().st_file_attributes
+    if not attributes & stat.FILE_ATTRIBUTE_READONLY or attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        yield
+        return
+    os.chmod(path, stat.S_IWRITE)
+    try:
+        yield
+    except BaseException:
+        os.chmod(path, stat.S_IREAD)
+        raise
+
+
 def replace(parent, temp, name):
-    move(parent, temp, name, REPLACE_EXISTING)
+    with writable(parent / name):
+        move(parent, temp, name, REPLACE_EXISTING)
 
 
 def unlink(parent, name):
-    (parent / name).unlink()
+    with writable(parent / name):
+        (parent / name).unlink()
 
 
 def remove_staged(parent, name):
@@ -128,7 +146,8 @@ def mkdir(parent, name, mode):
 
 
 def rmdir(parent, name):
-    (parent / name).rmdir()
+    with writable(parent / name):
+        (parent / name).rmdir()
 
 
 def sync_directory(parent):

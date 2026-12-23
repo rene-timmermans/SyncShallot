@@ -12,7 +12,7 @@ You choose what to update, set aside or delete. The source is protected by defau
 
 ![Comparing two folders with SyncShallot](docs/screenshots/syncshallot.png)
 
-The current version is **1.3.4**.
+The current version is **1.3.5**.
 
 ## What it does
 
@@ -61,7 +61,7 @@ The current version is **1.3.4**.
 
 ## Installation
 
-**Windows 10 and 11 (x64)** — Run the [Windows installer (.exe)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.4/syncshallot-1.3.4-windows-x64-setup.exe) and open SyncShallot from the Start menu. Python and Qt are included.
+**Windows 10 and 11 (x64)** — Run the [Windows installer (.exe)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.5/syncshallot-1.3.5-windows-x64-setup.exe) and open SyncShallot from the Start menu. Python and Qt are included.
 
 **Linux** — Download the package for your distribution from the latest
 [release](https://github.com/rene-timmermans/SyncShallot/releases/latest).
@@ -70,11 +70,11 @@ Then open SyncShallot from the applications menu, or run `syncshallot`.
 
 Run the installation command in the folder where you downloaded the package.
 
-| Distribution | Download 1.3.4 | Install | Uninstall |
+| Distribution | Download 1.3.5 | Install | Uninstall |
 |---|---|---|---|
-| Arch Linux | [Arch package](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.4/syncshallot-1.3.4-1-any.pkg.tar.zst) | `sudo pacman -U ./syncshallot-1.3.4-1-any.pkg.tar.zst` | `sudo pacman -R syncshallot` |
-| Debian 13 / Ubuntu 26.04 or newer | [Debian/Ubuntu (.deb)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.4/syncshallot_1.3.4-1_all.deb) | `sudo apt install ./syncshallot_1.3.4-1_all.deb` | `sudo apt remove syncshallot` |
-| Fedora | [Fedora (.rpm)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.4/syncshallot-1.3.4-1.noarch.rpm) | `sudo dnf install ./syncshallot-1.3.4-1.noarch.rpm` | `sudo dnf remove syncshallot` |
+| Arch Linux | [Arch package](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.5/syncshallot-1.3.5-1-any.pkg.tar.zst) | `sudo pacman -U ./syncshallot-1.3.5-1-any.pkg.tar.zst` | `sudo pacman -R syncshallot` |
+| Debian 13 / Ubuntu 26.04 or newer | [Debian/Ubuntu (.deb)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.5/syncshallot_1.3.5-1_all.deb) | `sudo apt install ./syncshallot_1.3.5-1_all.deb` | `sudo apt remove syncshallot` |
+| Fedora | [Fedora (.rpm)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.5/syncshallot-1.3.5-1.noarch.rpm) | `sudo dnf install ./syncshallot-1.3.5-1.noarch.rpm` | `sudo dnf remove syncshallot` |
 
 On Ubuntu, the universe repository must be enabled. The Debian/Ubuntu packages are not suitable for Ubuntu 24.04 or Debian 12.
 
@@ -85,6 +85,8 @@ Choose another language through **Options → Language**. Your choice is remembe
 the manual is available in the same language.
 
 ## What's new
+
+**[1.3.5](https://github.com/rene-timmermans/SyncShallot/releases/tag/v1.3.5)** Files visible through two paths no longer count as duplicates, and one inaccessible directory no longer stops a comparison. On Windows, read-only files and actions on deeper directories now work properly.
 
 **[1.3.4](https://github.com/rene-timmermans/SyncShallot/releases/tag/v1.3.4)** Windows x64 installer with the application and offline manual.
 

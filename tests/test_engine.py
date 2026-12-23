@@ -356,6 +356,168 @@ class EngineTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 self.plan()
 
+    def deny(self, name, operation="directory"):
+        """Refuse access to one name; chmod would not stop a test run as root."""
+        real = getattr(e.disk, operation)
+        def guarded(first, second=None):
+            if name in (first, second):
+                raise PermissionError(13, "Permission denied", name)
+            return real(first, second)
+        return patch.object(e.disk, operation, guarded)
+
+    def test_unreadable_directory_is_reported_and_the_rest_still_synchronizes(self):
+        self.put(self.left, "film", b"new")
+        self.put(self.right, "lost+found/orphan", b"keep")
+        with self.deny("lost+found"):
+            plan = self.plan()
+            self.assertEqual({r.path: r.status for r in plan.rows}, {"film": "left_only", "lost+found": "unreadable"})
+            self.run_plan(plan)
+            self.assertEqual({r.path: r.status for r in self.plan().rows}, {"film": "same", "lost+found": "unreadable"})
+        self.assertEqual((self.right / "lost+found/orphan").read_bytes(), b"keep")
+
+    def test_unreadable_source_directory_never_turns_its_backup_into_extras(self):
+        self.put(self.left, "keep")
+        self.put(self.left, "private/file")
+        self.put(self.right, "private/file")
+        self.put(self.right, "private/older")
+        real = e.scan
+        def scan(root, *args, **kwargs):
+            if Path(root) == self.left:
+                with self.deny("private"):
+                    return real(root, *args, **kwargs)
+            return real(root, *args, **kwargs)
+        with patch.object(e, "scan", scan):
+            plan = self.plan()
+            statuses = {r.path: r.status for r in plan.rows}
+            self.assertEqual(statuses, {"keep": "left_only", "private": "unreadable",
+                                        "private/file": "blocked", "private/older": "blocked"})
+            self.assertFalse(any(e.is_extra(plan, r) for r in plan.rows))
+            next(r for r in plan.rows if r.path == "private/older").action = "delete"
+            with self.assertRaisesRegex(e.SafetyError, "Blocked operation"):
+                self.run_plan(plan, allow_permanent_delete=True)
+        self.assertTrue((self.right / "private/older").exists())
+
+    def test_locked_file_is_skipped_even_when_it_is_released_before_execution(self):
+        self.put(self.left, "locked.db", b"new")
+        self.put(self.right, "locked.db", b"old")
+        self.put(self.left, "free")
+        with self.deny("locked.db", "open_read"):
+            plan = self.plan()
+        self.assertEqual({r.path: r.status for r in plan.rows}, {"free": "left_only", "locked.db": "unreadable"})
+        self.run_plan(plan)
+        self.assertTrue((self.right / "free").exists())
+        self.assertEqual((self.right / "locked.db").read_bytes(), b"old")
+
+    @unittest.skipUnless(hasattr(os, "geteuid") and os.geteuid() != 0, "Needs real permission checks")
+    def test_real_permissions_without_read_or_search_access(self):
+        self.put(self.left, "film")
+        for name, mode in (("closed", 0), ("list-only", 0o400)):
+            self.put(self.right, name + "/child")
+            (self.right / name).chmod(mode)
+        try:
+            plan = self.plan()
+            statuses = {r.path: r.status for r in plan.rows}
+            self.assertEqual(statuses, {"film": "left_only", "closed": "unreadable",
+                                        "list-only": "right_only", "list-only/child": "unreadable"})
+            self.run_plan(plan)
+            self.assertTrue((self.right / "film").exists())
+        finally:
+            for name in ("closed", "list-only"):
+                (self.right / name).chmod(0o700)
+
+    def test_unreadable_child_blocks_removal_of_its_parent(self):
+        self.put(self.left, "keep")
+        self.put(self.right, "old/private/file")
+        with self.deny("private"):
+            plan = self.plan()
+            next(r for r in plan.rows if r.path == "old").action = "isolate"
+            with self.assertRaisesRegex(e.SafetyError, "unselected, excluded"):
+                self.run_plan(plan)
+        self.assertTrue((self.right / "old/private/file").exists())
+
+    def test_unreadable_root_and_device_errors_still_stop_the_comparison(self):
+        self.put(self.left, "folder/file")
+        with patch.object(e, "root_fd", side_effect=PermissionError("denied")), self.assertRaises(PermissionError):
+            self.plan()
+        real = e.disk.directory
+        def failing(path, parent=None):
+            if path == "folder":
+                raise OSError(5, "Input/output error")
+            return real(path, parent)
+        with patch.object(e.disk, "directory", failing), self.assertRaisesRegex(OSError, "Input/output"):
+            self.plan()
+
+    def test_leftover_staged_copy_is_never_copied_but_can_be_removed(self):
+        name = ".syncshallot-" + "0a" * 16 + ".tmp"
+        self.put(self.left, "keep")
+        self.put(self.left, "sub/" + name, b"half")
+        self.put(self.right, name, b"half")
+        for mode in ("two_way", "left_to_right"):
+            plan = self.plan(mode=mode)
+            leftovers = [r for r in plan.rows if r.status == "leftover"]
+            self.assertEqual({r.path for r in leftovers}, {name, "sub/" + name})
+            self.assertTrue(all(r.action == "skip" for r in leftovers))
+        row = next(r for r in plan.rows if r.path == "sub/" + name)
+        self.assertFalse(e.is_extra(plan, row))
+        row.action = "copy_right"
+        with self.assertRaisesRegex(e.SafetyError, "unfinished temporary copy"):
+            self.run_plan(plan)
+        row.action = "skip"
+        next(r for r in plan.rows if r.path == name).action = "delete"
+        self.run_plan(plan, allow_permanent_delete=True)
+        self.assertFalse((self.right / name).exists())
+        self.assertTrue((self.left / "sub" / name).exists())
+
+    def test_only_exact_staged_names_are_leftovers(self):
+        self.put(self.left, ".syncshallot-notes.tmp")
+        self.assertEqual(self.plan().rows[0].status, "left_only")
+
+    def test_source_with_only_leftovers_blocks_cleanup(self):
+        self.put(self.left, ".syncshallot-" + "0" * 32 + ".tmp")
+        self.put(self.right, "backup")
+        plan = self.plan()
+        next(r for r in plan.rows if r.path == "backup").action = "isolate"
+        with self.assertRaisesRegex(e.SafetyError, "no regular files"):
+            self.run_plan(plan)
+
+    def test_read_only_destination_items_can_be_replaced_isolated_and_deleted(self):
+        self.put(self.left, "photo", b"new")
+        self.put(self.left, "keep")
+        items = [self.put(self.right, name, b"old") for name in ("photo", "isolate-me", "delete-me")]
+        folder = self.right / "read-only folder"
+        folder.mkdir()
+        for path in items:
+            os.chmod(path, stat.S_IREAD)
+        os.chmod(folder, stat.S_IREAD | stat.S_IEXEC)
+        plan = self.plan()
+        for row in plan.rows:
+            if e.is_extra(plan, row):
+                row.action = "isolate" if row.path == "isolate-me" else "delete"
+        result = self.run_plan(plan, allow_permanent_delete=True)
+        self.assertEqual({p.name for p in self.right.iterdir()}, {"photo", "keep"})
+        self.assertEqual((self.right / "photo").read_bytes(), b"new")
+        self.assertEqual((Path(result["recovery"]) / "isolated/right/isolate-me").read_bytes(), b"old")
+
+    @unittest.skipUnless(os.name == "nt", "Windows read-only attribute")
+    def test_failed_replacement_restores_the_read_only_attribute(self):
+        target = self.put(self.right, "photo", b"old")
+        staged = self.put(self.right, "staged", b"new")
+        os.chmod(target, stat.S_IREAD)
+        with patch.object(e.disk, "move", side_effect=OSError("disconnected")), self.assertRaises(OSError):
+            e.disk.replace(self.right, staged.name, target.name)
+        self.assertTrue(target.stat().st_file_attributes & stat.FILE_ATTRIBUTE_READONLY)
+
+    def test_journal_failure_does_not_hide_the_original_error(self):
+        self.put(self.left, "file")
+        real = e.Archive.record
+        def record(archive, **values):
+            if values["event"] == "stopped":
+                raise OSError("recovery drive is full")
+            real(archive, **values)
+        with patch.object(e, "_copy", side_effect=OSError("source drive failed")), patch.object(e.Archive, "record", record):
+            with self.assertRaisesRegex(e.SafetyError, "source drive failed"):
+                self.run_plan(self.plan())
+
     def test_excluded_and_hidden_files(self):
         self.put(self.left, ".hidden")
         self.put(self.left, "folder/movie.tmp")

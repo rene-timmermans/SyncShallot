@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import shutil
 import threading
@@ -67,6 +68,24 @@ class Entry:
     @property
     def size(self):
         return self.sig[3]
+
+
+# Recorded instead of aborting the scan when access is denied. It carries no metadata, since
+# that may be unavailable too, and is never compared, copied, removed or traversed.
+UNREADABLE = Entry("unreadable", (0,) * 6)
+# Rows with these statuses only ever allow "leave unchanged", also for everything below them.
+BLOCKED = ("unsupported", "unreadable", "blocked", "type_conflict")
+STAGED_NAME = re.compile(r"\.syncshallot-[0-9a-f]{32}\.tmp")
+
+
+def is_leftover(path, entry):
+    """A staged copy that an interrupted run (crash, power failure) could not clean up."""
+    return entry is not None and entry.kind == "file" and STAGED_NAME.fullmatch(path.rpartition("/")[2]) is not None
+
+
+def entry_changed(expected, current):
+    # Unreadable entries are never touched, so there is no state worth comparing.
+    return expected.kind != "unreadable" and current.sig != expected.sig
 
 
 @dataclass(frozen=True)
@@ -144,27 +163,36 @@ def hash_fd(fd, cancel=None, progress=None):
 
 
 def scan(root, thorough, excludes=(), cancel=None, progress=None):
+    """Snapshot one tree. An entry that denies access is recorded as unreadable; every other
+    error, including an unreadable root, still ends the scan."""
     entries = {}
-    def walk(fd, prefix=""):
-        # scandir(fd) never follows symbolic directory links.
-        with os.scandir(fd) as items:
-            for item in items:
-                checkpoint(cancel)
-                rel = f"{prefix}/{item.name}" if prefix else item.name
-                if any(fnmatch.fnmatchcase(rel, p) or fnmatch.fnmatchcase(item.name, p) for p in excludes):
-                    continue
-                if os.name == "nt" and disk.reserved_name(item.name):
-                    raise SafetyError(f"Unsupported Windows filename: {rel}")
+    def unreadable(rel):
+        entries[rel] = UNREADABLE
+        if progress:
+            progress(rel)
+    def walk(fd, items, prefix=""):
+        for item in items:
+            checkpoint(cancel)
+            rel = f"{prefix}/{item.name}" if prefix else item.name
+            if any(fnmatch.fnmatchcase(rel, p) or fnmatch.fnmatchcase(item.name, p) for p in excludes):
+                continue
+            if os.name == "nt" and disk.reserved_name(item.name):
+                raise SafetyError(f"Unsupported Windows filename: {rel}")
+            try:
                 before = disk.entry_stat(fd, item.name) if os.name == "nt" else item.stat(follow_symlinks=False)
-                mode = before.st_mode
-                kind = "dir" if stat.S_ISDIR(mode) else "file" if stat.S_ISREG(mode) else "link" if stat.S_ISLNK(mode) else "special"
-                if getattr(before, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-                    kind = "link" if stat.S_ISLNK(mode) or getattr(before, "st_reparse_tag", 0) == stat.IO_REPARSE_TAG_MOUNT_POINT else "special"
-                digest = ""
-                link = ""
-                if kind == "file" and thorough:
-                    if progress:
-                        progress(FileProgress("scan", rel, 0, before.st_size))
+            except PermissionError:
+                unreadable(rel)
+                continue
+            mode = before.st_mode
+            kind = "dir" if stat.S_ISDIR(mode) else "file" if stat.S_ISREG(mode) else "link" if stat.S_ISLNK(mode) else "special"
+            if getattr(before, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                kind = "link" if stat.S_ISLNK(mode) or getattr(before, "st_reparse_tag", 0) == stat.IO_REPARSE_TAG_MOUNT_POINT else "special"
+            digest = ""
+            link = ""
+            if kind == "file" and thorough:
+                if progress:
+                    progress(FileProgress("scan", rel, 0, before.st_size))
+                try:
                     file_fd = disk.open_read(fd, item.name)
                     try:
                         if signature(os.fstat(file_fd)) != signature(before):
@@ -174,21 +202,36 @@ def scan(root, thorough, excludes=(), cancel=None, progress=None):
                             raise SafetyError(f"Changed during scan: {rel}")
                     finally:
                         os.close(file_fd)
-                if kind == "link":
-                    link = disk.readlink(fd, item.name)
+                except PermissionError:
+                    # No permission, or on Windows another program holds the file locked.
+                    unreadable(rel)
+                    continue
+            if kind == "link":
+                link = disk.readlink(fd, item.name)
+            if kind == "dir":
+                with ExitStack() as stack:
+                    try:
+                        child_fd = stack.enter_context(disk.directory(item.name, fd))
+                        # scandir(fd) never follows symbolic directory links.
+                        children = stack.enter_context(os.scandir(child_fd))
+                    except PermissionError:
+                        unreadable(rel)
+                        continue
+                    entries[rel] = Entry(kind, signature(before))
+                    if progress:
+                        progress(rel)
+                    if signature(disk.directory_stat(child_fd)) != signature(before):
+                        raise SafetyError(f"Changed during scan: {rel}")
+                    walk(child_fd, children, rel)
+            else:
                 entries[rel] = Entry(kind, signature(before), digest, link)
                 if progress:
                     progress(rel)
-                if kind == "dir":
-                    with disk.directory(item.name, fd) as child_fd:
-                        if signature(disk.directory_stat(child_fd)) != signature(before):
-                            raise SafetyError(f"Changed during scan: {rel}")
-                        walk(child_fd, rel)
-                after = disk.entry_stat(fd, item.name)
-                if signature(after) != signature(before):
-                    raise SafetyError(f"Changed during scan: {rel}")
-    with root_fd(root) as fd:
-        walk(fd)
+            after = disk.entry_stat(fd, item.name)
+            if signature(after) != signature(before):
+                raise SafetyError(f"Changed during scan: {rel}")
+    with root_fd(root) as fd, os.scandir(fd) as items:
+        walk(fd, items)
     return entries
 
 
@@ -237,6 +280,12 @@ def compare(left, right, mode="left_to_right", thorough=True, excludes=(), cance
         elif any(e and e.kind in ("special", "link") for e in (x, y)):
             status = "unsupported"
             blocked.add(rel)
+        elif any(e and e.kind == "unreadable" for e in (x, y)):
+            status = "unreadable"
+            blocked.add(rel)
+        elif is_leftover(rel, x or y):
+            # Never proposed for copying; on the destination it can be removed like an extra.
+            status = "leftover"
         elif x and y and x.kind != y.kind:
             status = "type_conflict"
             blocked.add(rel)
@@ -254,7 +303,10 @@ def compare(left, right, mode="left_to_right", thorough=True, excludes=(), cance
 
 
 def is_extra(plan, row):
-    return (plan.mode == "left_to_right" and row.status == "right_only") or (plan.mode == "right_to_left" and row.status == "left_only")
+    if plan.mode == "two_way" or row.status not in ("left_only", "right_only", "leftover"):
+        return False
+    source, target = (row.left, row.right) if plan.mode == "left_to_right" else (row.right, row.left)
+    return source is None and target is not None
 
 
 def validate_actions(plan):
@@ -266,13 +318,13 @@ def validate_actions(plan):
         seen.add(row.path)
         if row.action == "skip":
             continue
-        if row.status in ("same", "unsupported", "blocked", "type_conflict"):
+        if row.status == "same" or row.status in BLOCKED:
             raise SafetyError(f"Blocked operation: {row.path}")
         if row.action in ("isolate", "delete"):
             if not is_extra(plan, row):
                 raise SafetyError("Only destination-only entries can be removed")
             source_entries = plan.entries[0 if plan.mode == "left_to_right" else 1]
-            if not any(e.kind == "file" for e in source_entries.values()):
+            if not any(e.kind == "file" and not is_leftover(path, e) for path, e in source_entries.items()):
                 raise SafetyError("Source contains no regular files. Destination cleanup is blocked; check the source and its mount")
             target_root, entry = (plan.right, row.right) if plan.mode == "left_to_right" else (plan.left, row.left)
             if entry.kind == "dir":
@@ -286,6 +338,8 @@ def validate_actions(plan):
         elif row.action in ("copy_left", "copy_right"):
             if (row.action == "copy_left" and plan.mode == "left_to_right") or (row.action == "copy_right" and plan.mode == "right_to_left"):
                 raise SafetyError("The leading directory is protected")
+            if row.status == "leftover":
+                raise SafetyError(f"An unfinished temporary copy cannot be copied: {row.path}")
             entry = row.right if row.action == "copy_left" else row.left
             if entry is None or entry.kind not in ("file", "dir"):
                 raise SafetyError(f"Invalid copy source: {row.path}")
@@ -307,7 +361,7 @@ def revalidate(plan, cancel=None):
         current = scan(root, False, plan.excludes, cancel)
         if os.name == "nt":
             current = disk.align_names(expected, current, root)
-        if current.keys() != expected.keys() or any(current[p].sig != expected[p].sig for p in current):
+        if current.keys() != expected.keys() or any(entry_changed(expected[p], current[p]) for p in current):
             raise SafetyError("Files changed after comparison. Scan again")
 
 
@@ -617,10 +671,18 @@ def execute(plan, recovery_base, cancel=None, progress=None, allow_permanent_del
         archive.record(event="finished", completed=completed)
         return {"completed": completed, "recovery": str(archive.path) if archive.path else ""}
     except BaseException as error:
-        archive.record(event="stopped", completed=completed, error=str(error))
+        try:
+            archive.record(event="stopped", completed=completed, error=str(error))
+        except OSError:
+            # A full or disconnected recovery drive must not hide the original error.
+            pass
         detail = f"{error}\nCompleted: {completed}/{len(selected)}"
         if archive.path:
             detail += f"\nRecovery: {archive.path}"
         raise SafetyError(detail) from error
     finally:
-        archive.close()
+        try:
+            archive.close()
+        except OSError:
+            # Closing retries a failed flush; every record was already synced or reported.
+            pass

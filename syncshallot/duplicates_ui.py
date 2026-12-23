@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 from PySide6.QtGui import QDesktopServices
 
 from . import duplicates as core, engine
-from .app import ICON, Worker
+from .app import ICON, Worker, plain_tooltip
 from .progress import Estimator
 
 
@@ -70,6 +70,9 @@ class DuplicateReview(QDialog):
             self.run_button.setEnabled(self.ack.isChecked() and (not deletions or self.deletion.text() == 'DELETE'))
         self.ack.toggled.connect(enable)
         self.deletion.textChanged.connect(enable)
+
+    def deletion_confirmed(self):
+        return self.deletion.text() == 'DELETE'
 
 
 class DuplicateDialog(QDialog):
@@ -332,12 +335,15 @@ class DuplicateDialog(QDialog):
                 item = QTreeWidgetItem(parent, [path, size_text(entry.size),
                     datetime.fromtimestamp(entry.sig[4] / 1e9).strftime('%Y-%m-%d %H:%M:%S'), ''])
                 item.setData(0, Qt.ItemDataRole.UserRole, ('file', index, path))
-                item.setToolTip(0, str(plan.root / path))
+                item.setToolTip(0, plain_tooltip(str(plan.root / path)))
                 self.items[path] = item
             parent.setExpanded(True)
         self.tree.setUpdatesEnabled(True)
-        self.skipped.setText(self.tr('dup_skipped', links=plan.skipped_links, special=plan.skipped_special, hardlinks=plan.skipped_hardlinks))
-        self.skipped.setVisible(bool(plan.skipped_links + plan.skipped_special + plan.skipped_hardlinks))
+        kinds = ('links', 'special', 'hardlinks', 'aliases', 'empty', 'leftovers', 'unreadable')
+        counts = [(kind, getattr(plan, 'skipped_' + kind)) for kind in kinds]
+        items = ', '.join(f"{self.tr('dup_skipped_' + kind)} ({count})" for kind, count in counts if count)
+        self.skipped.setText(self.tr('dup_skipped', items=items))
+        self.skipped.setVisible(bool(items))
         self.refresh_actions()
         self.filter_rows()
         self.status.setText(self.tr('dup_ready') if plan.groups else self.tr('dup_none'))
@@ -434,12 +440,15 @@ class DuplicateDialog(QDialog):
         if self.plan is None or not any(a != 'skip' for a in self.plan.actions.values()):
             return
         plan, recovery = self.plan, self.recovery.text().strip()
-        if DuplicateReview(plan, recovery, self.tr, self).exec() != QDialog.DialogCode.Accepted:
+        dialog = DuplicateReview(plan, recovery, self.tr, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        # What was typed, not what the plan needs: the engine checks this independently.
+        allow_delete = dialog.deletion_confirmed()
         self.execution_root = str(plan.root)
         self.save_settings()
         self.launch('execute', lambda cancel, progress: core.execute(plan, recovery, cancel, progress,
-            allow_permanent_delete=any(a == 'delete' for a in plan.actions.values())), self.executed)
+            allow_permanent_delete=allow_delete), self.executed)
 
     def show_progress(self, update):
         completed, total, detail = update
