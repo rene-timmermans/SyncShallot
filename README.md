@@ -12,8 +12,6 @@ Je kiest zelf wat je bijwerkt, apart zet of verwijdert. De bron blijft standaard
 
 ![Twee mappen vergelijken met SyncShallot](docs/screenshots/syncshallot.png)
 
-De huidige versie is **1.3.5**.
-
 ## Wat het kan
 
 **Vergelijken**
@@ -61,22 +59,27 @@ De huidige versie is **1.3.5**.
 
 ## Installeren
 
-**Windows 10 en 11 (x64)** — Open de [Windows-installer (.exe)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.5/syncshallot-1.3.5-windows-x64-setup.exe) en start SyncShallot via het startmenu. Python en Qt zijn inbegrepen.
+### Linux
 
-**Linux** — Download het pakket voor jouw distributie bij de nieuwste
+Download het pakket voor jouw distributie bij de nieuwste
 [release](https://github.com/rene-timmermans/SyncShallot/releases/latest).
 Je pakketbeheerder installeert de benodigde onderdelen automatisch mee.
 Daarna staat SyncShallot in het toepassingenmenu, of start je het met `syncshallot`.
 
-Voer het installatiecommando uit in de map waarin je het pakket hebt gedownload.
+Voer het installatiecommando uit in de downloadmap en vervang `<versie>` door het versienummer op het pakket.
 
-| Distributie | Download 1.3.5 | Installeren | Verwijderen |
-|---|---|---|---|
-| Arch Linux | [Arch-pakket](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.5/syncshallot-1.3.5-1-any.pkg.tar.zst) | `sudo pacman -U ./syncshallot-1.3.5-1-any.pkg.tar.zst` | `sudo pacman -R syncshallot` |
-| Debian 13 / Ubuntu 26.04 of nieuwer | [Debian/Ubuntu (.deb)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.5/syncshallot_1.3.5-1_all.deb) | `sudo apt install ./syncshallot_1.3.5-1_all.deb` | `sudo apt remove syncshallot` |
-| Fedora | [Fedora (.rpm)](https://github.com/rene-timmermans/SyncShallot/releases/download/v1.3.5/syncshallot-1.3.5-1.noarch.rpm) | `sudo dnf install ./syncshallot-1.3.5-1.noarch.rpm` | `sudo dnf remove syncshallot` |
+| Distributie | Installeren | Verwijderen |
+|---|---|---|
+| Arch Linux | `sudo pacman -U ./syncshallot-<versie>-1-any.pkg.tar.zst` | `sudo pacman -R syncshallot` |
+| Debian 13 / Ubuntu 26.04 of nieuwer | `sudo apt install ./syncshallot_<versie>-1_all.deb` | `sudo apt remove syncshallot` |
+| Fedora | `sudo dnf install ./syncshallot-<versie>-1.noarch.rpm` | `sudo dnf remove syncshallot` |
 
 Op Ubuntu moet de universe-pakketbron ingeschakeld zijn. De Debian/Ubuntu-pakketten zijn niet geschikt voor Ubuntu 24.04 en Debian 12.
+
+### Windows 10 en 11
+
+Download `syncshallot-<versie>-windows-x64-setup.exe` bij de nieuwste
+[release](https://github.com/rene-timmermans/SyncShallot/releases/latest) en start het. Daarna staat SyncShallot in het startmenu. Python en Qt zijn inbegrepen.
 
 ## Taal
 
@@ -96,17 +99,7 @@ de handleiding is beschikbaar in dezelfde taal.
 
 **[1.3.1](https://github.com/rene-timmermans/SyncShallot/releases/tag/v1.3.1)** Cosmetische verbeteringen: mappen, keuzelijsten, knoppen en tabellen staan netjes in dezelfde kolommen.
 
-**[1.3.0](https://github.com/rene-timmermans/SyncShallot/releases/tag/v1.3.0)** Tijdens het uitvoeren zie je de snelheid en de geschatte resterende tijd. De voortgangsbalken hebben een duidelijk label: het huidige bestand boven, het totaal eronder.
-
-**[1.2.0](https://github.com/rene-timmermans/SyncShallot/releases/tag/v1.2.0)** Herstelkopieën en isoleren kun je uitschakelen als je ze niet nodig hebt, een leeggemaakt herstelpad blijft leeg en bij te weinig ruimte zie je hoeveel er nodig is. Knoppen hebben geen stippellijn meer.
-
-**[1.1.1](https://github.com/rene-timmermans/SyncShallot/releases/tag/v1.1.1)** De samenvatting boven de resultatenlijst is groter en vetgedrukt, zodat de uitkomst beter opvalt.
-
-**[1.1.0](https://github.com/rene-timmermans/SyncShallot/releases/tag/v1.1.0)** Vind identieke bestanden binnen één map en submappen, kies welk exemplaar je bewaart en isoleer of verwijder de overige kopieën. Ook krijg je duidelijkere hulp bij een onbereikbare herstelmap.
-
-**[1.0.0](https://github.com/rene-timmermans/SyncShallot/releases/tag/v1.0.0)** Eerste stabiele release, met een overzichtelijke werkruimte, zichtbare voortgang, isoleren zonder lege mappen en een volledige offline handleiding.
-
-Alle wijzigingen staan in het [changelog](CHANGELOG.md).
+Alle versies staan bij de [releases](https://github.com/rene-timmermans/SyncShallot/releases).
 
 ## Licentie
 
