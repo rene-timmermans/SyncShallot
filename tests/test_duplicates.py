@@ -187,14 +187,66 @@ class DuplicateTests(unittest.TestCase):
         plan = d.find(self.root, excludes=('excluded',))
         self.assertEqual(set(plan.groups[0].files), {'.hidden', 'copy'})
 
-    def test_empty_files_can_be_deduplicated_but_one_remains(self):
-        self.put('a', b'')
-        self.put('b', b'')
+    def test_empty_files_are_counted_but_never_offered_as_duplicates(self):
+        self.put('a/__init__.py', b'')
+        self.put('b/.nomedia', b'')
         plan = d.find(self.root)
-        plan.actions['b'] = 'delete'
-        d.execute(plan, self.recovery, allow_permanent_delete=True)
-        self.assertTrue((self.root / 'a').exists())
-        self.assertFalse((self.root / 'b').exists())
+        self.assertEqual(plan.groups, [])
+        self.assertEqual(plan.skipped_empty, 2)
+
+    def alias(self, first, second, device=None):
+        """Report the second path with the identity of the first, like a mount would."""
+        a, b = first.stat(), second.stat()
+        real = fs.signature
+        def signature(info):
+            sig = real(info)
+            if (info.st_dev, info.st_ino) == (b.st_dev, b.st_ino):
+                return (device or a.st_dev, *real(a)[1:])
+            return sig
+        return patch.object(fs, 'signature', signature)
+
+    def test_two_paths_to_one_file_are_not_duplicates(self):
+        original = self.put('photos/a.jpg')
+        view = self.put('photos-view/a.jpg')
+        # Same device: bind mount. Another device: the same network share mounted twice.
+        for device in (None, 987654):
+            with self.subTest(device=device), self.alias(original, view, device):
+                plan = d.find(self.root)
+                self.assertEqual(plan.groups, [])
+                self.assertEqual(plan.skipped_aliases, 2)
+
+    def test_real_copy_beside_two_paths_to_one_file_keeps_everything(self):
+        original = self.put('photos/a.jpg')
+        view = self.put('photos-view/a.jpg')
+        self.put('copy-1.jpg')
+        self.put('copy-2.jpg')
+        with self.alias(original, view):
+            plan = d.find(self.root)
+        self.assertEqual([g.files for g in plan.groups], [('copy-1.jpg', 'copy-2.jpg')])
+
+    def test_execution_refuses_a_keeper_that_is_the_same_file(self):
+        plan = self.pair()
+        keeper, other = plan.groups[0].files
+        plan.actions[other] = 'delete'
+        with self.alias(self.root / keeper, self.root / other):
+            plan.entries = fs.scan(self.root, False)
+            with self.assertRaisesRegex(fs.SafetyError, 'same file'):
+                d.execute(plan, self.recovery, allow_permanent_delete=True)
+        self.assertTrue(all((self.root / p).exists() for p in (keeper, other)))
+
+    def test_unreadable_items_and_leftovers_are_skipped_and_counted(self):
+        self.pair()
+        self.put('locked.jpg')
+        self.put('.syncshallot-' + 'f' * 32 + '.tmp')
+        real = fs.disk.open_read
+        def guarded(parent, name):
+            if name == 'locked.jpg':
+                raise PermissionError(13, 'Permission denied')
+            return real(parent, name)
+        with patch.object(fs.disk, 'open_read', guarded):
+            plan = d.find(self.root)
+        self.assertEqual([g.files for g in plan.groups], [('album/keep.jpg', 'backup/renamed.jpg')])
+        self.assertEqual((plan.skipped_unreadable, plan.skipped_leftovers), (1, 1))
 
     def test_cancellation_preserves_data(self):
         plan = self.pair()

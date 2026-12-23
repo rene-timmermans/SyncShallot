@@ -7,9 +7,9 @@ import unittest
 from unittest.mock import patch
 import time
 from PySide6.QtCore import QSettings, Qt, QItemSelectionModel, QPoint, QTimer
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QTableWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QMessageBox, QTableWidget
 from PySide6.QtTest import QTest
-from syncshallot.app import MainWindow, Review, Worker, install_style
+from syncshallot.app import MainWindow, Review, Worker, allowed_actions, install_style
 from syncshallot.i18n import LANGUAGES, TEXT, Translator
 from syncshallot import engine
 
@@ -265,6 +265,89 @@ class InterfaceTests(unittest.TestCase):
         self.window.batch_action.setCurrentIndex(self.window.batch_action.findData("isolate"))
         self.window.apply_actions()
         self.assertFalse(any(r.action == "isolate" for r in plan.rows))
+
+    def test_batch_action_on_nested_folder_includes_contents_and_missing_parents(self):
+        from pathlib import PureWindowsPath
+        plan = self.plan()
+        (self.base / "nas/Photos/2023/May").mkdir(parents=True)
+        (self.base / "nas/Photos/2023/May/a.jpg").write_bytes(b"photo")
+        plan = engine.compare(plan.left, plan.right)
+        self.window.compared(plan)
+        for row in plan.rows:
+            row.action = "skip"
+        index = next(i for i, r in enumerate(plan.rows) if r.path == "Photos/2023")
+        self.window.views[0].selectRow(self.window.proxy.mapFromSource(self.window.model.index(index, 0)).row())
+        self.window.batch_action.setCurrentIndex(self.window.batch_action.findData("copy_right"))
+        # Windows path rules, so this is guarded on every platform.
+        with patch("syncshallot.app.Path", PureWindowsPath):
+            self.window.apply_actions()
+        self.assertEqual({r.path for r in plan.rows if r.action == "copy_right"},
+                         {"Photos", "Photos/2023", "Photos/2023/May", "Photos/2023/May/a.jpg"})
+
+    def test_tooltip_shows_markup_in_names_literally(self):
+        plan = self.plan()
+        plan.rows[0].path = '<img src="/dev/zero">'
+        self.window.compared(plan)
+        tooltip = self.window.model.data(self.window.model.index(0, 0), Qt.ItemDataRole.ToolTipRole)
+        self.assertNotIn("<img", tooltip)
+        self.assertIn("&lt;img", tooltip)
+
+    def test_unreadable_and_leftover_rows_are_shown_without_invented_details(self):
+        plan = self.plan()
+        leftover = plan.right / (".syncshallot-" + "0" * 32 + ".tmp")
+        leftover.write_bytes(b"half")
+        plan = engine.compare(plan.left, plan.right)
+        plan.rows.append(engine.Row("lost+found", "unreadable", None, engine.UNREADABLE))
+        self.window.compared(plan)
+        last = len(plan.rows) - 1
+        cells = [self.window.model.data(self.window.model.index(last, col)) for col in (4, 5, 6)]
+        self.assertEqual(cells, ["—", "—", self.window.tr("unreadable")])
+        self.assertEqual(allowed_actions(plan, plan.rows[last]), ["skip"])
+        row = next(r for r in plan.rows if r.path == leftover.name)
+        self.assertEqual(allowed_actions(plan, row), ["skip", "isolate", "delete"])
+
+    def test_deletion_permission_comes_from_the_typed_confirmation(self):
+        plan = self.plan()
+        next(r for r in plan.rows if r.path == "film-720p").action = "delete"
+        self.window.recovery.setText(str(self.base / "history"))
+        # The automatic comparison afterwards needs both folders.
+        self.window.left.setText(str(plan.left))
+        self.window.right.setText(str(plan.right))
+        for typed, exists in (("", True), ("DELETE", False)):
+            self.window.compared(plan)
+            def accept(dialog):
+                dialog.deletion.setText(typed)
+                return Review.DialogCode.Accepted
+            with patch.object(Review, "exec", accept), patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Ok):
+                self.window.review()
+                self.wait_worker()
+            self.assertEqual((self.base / "usb/film-720p").exists(), exists)
+
+    def test_profile_with_another_recovery_folder_needs_consent(self):
+        import json
+        profile = self.base / "profile.json"
+        current = str(self.base / "history")
+        self.window.recovery.setText(current)
+        data = dict(self.window.profile(), left="/source")
+        questions = []
+        def answer(key):
+            def click(dialog):
+                questions.append(dialog.informativeText())
+                next(b for b in dialog.buttons() if b.text() == self.window.tr(key)).click()
+            return click
+        for recovery, key, expected, asked in ((current, None, current, 0),
+                ("/elsewhere", "profile_recovery_keep", current, 1),
+                ("/elsewhere", "profile_recovery_use", "/elsewhere", 2)):
+            profile.write_text(json.dumps(dict(data, recovery=recovery)))
+            self.window.left.setText("")
+            with patch.object(QFileDialog, "getOpenFileName", return_value=(str(profile), "")), \
+                    patch.object(QMessageBox, "exec", answer(key)):
+                self.window.load_profile()
+            self.assertEqual(self.window.recovery.text(), expected)
+            self.assertEqual(self.window.left.text(), "/source")
+            self.assertEqual(len(questions), asked)
+        self.assertIn("/elsewhere", questions[0])
+        self.assertIn(current, questions[0])
 
     def test_review_without_recovery_warns_that_overwrites_are_final(self):
         plan = self.plan()

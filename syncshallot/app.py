@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import asdict
 from datetime import datetime
+from html import escape
 import json
 from pathlib import Path
 import sys
@@ -30,19 +31,25 @@ DEFAULT_RECOVERY = Path.home() / ".local/share/SyncShallot/recovery"
 
 def allowed_actions(plan, row, recovery=True):
     actions = ["skip"]
-    if row.status in ("unsupported", "blocked", "type_conflict", "same"):
+    if row.status == "same" or row.status in engine.BLOCKED:
         return actions
-    if row.left and plan.mode != "right_to_left":
-        actions.append("copy_right")
-    if row.right and plan.mode != "left_to_right":
-        actions.append("copy_left")
+    if row.status != "leftover":
+        if row.left and plan.mode != "right_to_left":
+            actions.append("copy_right")
+        if row.right and plan.mode != "left_to_right":
+            actions.append("copy_left")
     if engine.is_extra(plan, row):
         actions.extend(("isolate", "delete") if recovery else ("delete",))
     return actions
 
 
+def plain_tooltip(text):
+    """Qt guesses whether a tooltip is HTML. Names from a scanned drive must never be parsed as such."""
+    return f'<p style="white-space:pre">{escape(text)}</p>'
+
+
 def readable_size(entry, tr):
-    if entry is None:
+    if entry is None or entry.kind == "unreadable":
         return "—"
     if entry.kind == "dir":
         return tr("folder")
@@ -98,12 +105,12 @@ class PlanModel(QAbstractTableModel):
             if col in (1, 4):
                 return readable_size(entry, self.tr)
             if col in (2, 5):
-                return datetime.fromtimestamp(entry.sig[4] / 1e9).strftime("%Y-%m-%d %H:%M:%S") if entry else "—"
+                return datetime.fromtimestamp(entry.sig[4] / 1e9).strftime("%Y-%m-%d %H:%M:%S") if entry and entry.kind != "unreadable" else "—"
             if col == 6:
                 return self.tr(row.status)
             return self.tr(row.action)
         if role == Qt.ItemDataRole.ToolTipRole:
-            return row.path + "\n" + self.tr(row.status) + "\n" + self.tr(row.action)
+            return plain_tooltip(row.path + "\n" + self.tr(row.status) + "\n" + self.tr(row.action))
         if role == Qt.ItemDataRole.ForegroundRole:
             palette = QApplication.palette()
             if col == 7 and row.action == "delete":
@@ -131,7 +138,7 @@ class PlanFilter(QSortFilterProxyModel):
         return (self.category == "all" or
                 (self.category == "changes" and row.status != "same") or
                 (self.category == "extras" and engine.is_extra(plan, row)) or
-                (self.category == "conflicts" and (row.status in ("unsupported", "blocked", "type_conflict") or
+                (self.category == "conflicts" and (row.status in engine.BLOCKED or
                     (plan.mode == "two_way" and row.status == "different" and row.action == "skip"))))
 
 
@@ -203,7 +210,7 @@ class Review(QDialog):
         recovery_label.setTextFormat(Qt.TextFormat.PlainText)
         recovery_label.setWordWrap(True)
         layout.addWidget(recovery_label)
-        unresolved = sum(r.status in ("unsupported", "blocked", "type_conflict") or
+        unresolved = sum(r.status in engine.BLOCKED or
                          (plan.mode == "two_way" and r.status == "different" and r.action == "skip") for r in plan.rows)
         if unresolved:
             label = QLabel(tr("unresolved", count=unresolved))
@@ -233,6 +240,9 @@ class Review(QDialog):
             self.run_button.setEnabled(self.ack.isChecked() and (not counts["delete"] or self.deletion.text() == "DELETE"))
         self.ack.toggled.connect(enable)
         self.deletion.textChanged.connect(enable)
+
+    def deletion_confirmed(self):
+        return self.deletion.text() == "DELETE"
 
 
 class MainWindow(QMainWindow):
@@ -610,7 +620,7 @@ class MainWindow(QMainWindow):
         counts = Counter(r.status for r in self.plan.rows)
         self.summary.setText(self.tr("summary", total=len(self.plan.rows), same=counts["same"], different=counts["different"],
             extras=sum(engine.is_extra(self.plan, r) for r in self.plan.rows),
-            conflicts=sum(r.status in ("unsupported", "blocked", "type_conflict") or (self.plan.mode == "two_way" and r.status == "different" and r.action == "skip") for r in self.plan.rows),
+            conflicts=sum(r.status in engine.BLOCKED or (self.plan.mode == "two_way" and r.status == "different" and r.action == "skip") for r in self.plan.rows),
             actions=sum(r.action != "skip" for r in self.plan.rows)))
 
     def apply_actions(self):
@@ -621,7 +631,7 @@ class MainWindow(QMainWindow):
         selected = {self.proxy.mapToSource(index).row() for index in indices}
         paths = {self.plan.rows[i].path for i in selected}
         # Folder operations include descendants so isolation preserves whole trees.
-        rows = [r for r in self.plan.rows if r.path in paths or any(str(p) in paths for p in Path(r.path).parents)]
+        rows = [r for r in self.plan.rows if r.path in paths or any(p.as_posix() in paths for p in Path(r.path).parents)]
         lookup = {r.path: r for r in self.plan.rows}
         for row in rows:
             if action in allowed_actions(self.plan, row, self.recovery_enabled.isChecked()):
@@ -629,7 +639,7 @@ class MainWindow(QMainWindow):
                 if action.startswith("copy_"):
                     # Include missing ancestors if the user previously disabled them.
                     for ancestor in Path(row.path).parents:
-                        parent = lookup.get(str(ancestor))
+                        parent = lookup.get(ancestor.as_posix())
                         if parent and action in allowed_actions(self.plan, parent):
                             parent.action = action
         if self.plan.rows:
@@ -741,8 +751,11 @@ class MainWindow(QMainWindow):
             return
         plan = self.plan
         recovery = self.recovery_folder()
-        if Review(plan, recovery, self.tr, self).exec() != QDialog.DialogCode.Accepted:
+        dialog = Review(plan, recovery, self.tr, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        # What was typed, not what the plan needs: the engine checks this independently.
+        allow_delete = dialog.deletion_confirmed()
         if plan.mode != "left_to_right" and not self.unlock.isChecked():
             return
         self.summary.setText(self.tr("working"))
@@ -750,7 +763,7 @@ class MainWindow(QMainWindow):
         allow_left = self.unlock.isChecked()
         self.estimator = Estimator(planned_bytes(plan, recovery is not None))
         self.launch(lambda cancel, progress: engine.execute(plan, recovery, cancel, progress,
-            allow_permanent_delete=any(r.action == "delete" for r in plan.rows), allow_left_changes=allow_left),
+            allow_permanent_delete=allow_delete, allow_left_changes=allow_left),
             self.executed, sum(r.action != "skip" for r in plan.rows))
 
     def executed(self, result):
@@ -841,6 +854,21 @@ class MainWindow(QMainWindow):
             except OSError as error:
                 self.failed(str(error))
 
+    def confirm_profile_recovery(self, path):
+        """A profile from someone else could send recovery copies to an unexpected place."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("SyncShallot")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(self.tr("profile_recovery"))
+        box.setInformativeText(self.tr("profile_recovery_help", new=path.strip() or self.tr("recovery_not_set"),
+                                       old=self.recovery.text().strip() or self.tr("recovery_not_set")))
+        use = box.addButton(self.tr("profile_recovery_use"), QMessageBox.ButtonRole.AcceptRole)
+        keep = box.addButton(self.tr("profile_recovery_keep"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(keep)
+        box.exec()
+        return box.clickedButton() is use
+
     def load_profile(self):
         path, _ = QFileDialog.getOpenFileName(self, self.tr("load_profile"), "", "JSON (*.json)")
         if not path:
@@ -853,7 +881,8 @@ class MainWindow(QMainWindow):
             self.mode.setCurrentIndex(0)
             self.left.setText(data["left"])
             self.right.setText(data["right"])
-            self.recovery.setText(data["recovery"])
+            if data["recovery"].strip() != self.recovery.text().strip() and self.confirm_profile_recovery(data["recovery"]):
+                self.recovery.setText(data["recovery"])
             self.excludes.setPlainText(data["excludes"])
             self.method.setCurrentIndex(0 if data["thorough"] else 1)
             # Imported profiles never unlock source writes or restore destructive actions.

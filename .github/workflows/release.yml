@@ -31,8 +31,8 @@ jobs:
     outputs:
       version: ${{ steps.source.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - run: python3 -m pip install 'setuptools>=77' wheel
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: python3 -m pip install setuptools==84.2.1 wheel==0.48.0
       - id: source
         name: Bronarchief, wheel en PKGBUILD
         run: |
@@ -55,7 +55,7 @@ jobs:
               output.write(f'version={__version__}\n')
           PY
           python3 tools/build_wheel.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: source
           path: dist/*
@@ -71,7 +71,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends python3 python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtwidgets python3-pyside6.qttest qt6-qpa-plugins fonts-dejavu-core
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: source }
       - name: Testen en .deb bouwen
         env:
@@ -86,7 +86,7 @@ jobs:
           echo "Installed-Size: $(du -sk ../root/usr | cut -f1)" >> ../root/DEBIAN/control
           cd ..
           dpkg-deb --root-owner-group --build root "syncshallot_${VERSION}-1_all.deb"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: debian
           path: syncshallot_*_all.deb
@@ -99,7 +99,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - run: dnf install -y rpm-build python3 python3-pyside6 dejavu-sans-fonts
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: source }
       - name: Testen en .rpm bouwen
         env:
@@ -113,7 +113,7 @@ jobs:
           cp "syncshallot-$VERSION.tar.gz" /tmp/rpmbuild/SOURCES/
           rpmbuild -bb --define '_topdir /tmp/rpmbuild' --define 'dist %{nil}' --define "ss_version $VERSION" "syncshallot-$VERSION/packaging/fedora/syncshallot.spec"
           cp /tmp/rpmbuild/RPMS/noarch/syncshallot-*.rpm .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: fedora
           path: syncshallot-*.rpm
@@ -126,7 +126,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - run: pacman -Syu --noconfirm --needed base-devel pyside6 ttf-dejavu
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: source }
       - name: Testen en Arch-pakket bouwen
         env:
@@ -142,7 +142,7 @@ jobs:
           chown -R builder /home/builder/pkg
           su builder -c 'cd /home/builder/pkg && makepkg --noconfirm'
           cp /home/builder/pkg/syncshallot-*.pkg.tar.zst .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: arch
           path: syncshallot-*.pkg.tar.zst
@@ -163,7 +163,7 @@ jobs:
           - { image: 'archlinux:latest', family: arch, artifact: arch }
     container: ${{ matrix.image }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ${{ matrix.artifact }}
           path: packages
@@ -190,7 +190,12 @@ jobs:
           test -s /usr/share/applications/syncshallot.desktop
           test -s /usr/share/icons/hicolor/256x256/apps/syncshallot.png
           test -s /usr/share/licenses/syncshallot/LICENSE
-          cd /tmp
+          # A foreign drive as working directory must not be able to supply Python modules.
+          mkdir -p /tmp/foreign/syncshallot
+          cd /tmp/foreign
+          for module in json.py hashlib.py syncshallot/__init__.py; do
+            echo 'raise SystemExit("Module imported from the working directory")' > "$module"
+          done
           syncshallot --selftest
 
   windows:
@@ -202,13 +207,14 @@ jobs:
       PYTHONUTF8: '1'
       QT_QPA_PLATFORM: windows
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.13'
           architecture: x64
       - name: Windows-buildonderdelen
-        run: python -m pip install PySide6-Essentials==6.12.1 PyInstaller==6.22.3
+        run: >
+          python -m pip install --only-binary=:all: --require-hashes -r packaging/windows/requirements.txt
       - name: Tests op Windows
         timeout-minutes: 5
         run: |
@@ -242,7 +248,7 @@ jobs:
           finally { if (Test-Path $env:SYNCSHALLOT_TEST_LOG) { Get-Content $env:SYNCSHALLOT_TEST_LOG } }
           RunChecked "$dest\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
           if (Test-Path "$dest\SyncShallot.exe") { throw 'Uninstall failed' }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows
           path: dist/*-windows-x64-setup.exe
@@ -250,27 +256,49 @@ jobs:
 
   publish:
     needs: [source, installed, windows]
+    # A manual run on another branch builds and tests everything, but never publishes.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VERSION: ${{ needs.source.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - id: existing
+        name: Check whether this version is already released
+        run: |
+          tag="v$VERSION"
+          if draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$draft" = true ]; then
+              echo "::error::$tag exists as an unfinished draft. Check and remove it, then run again."
+              exit 1
+            fi
+            echo "::notice::$tag is already released; existing tags and downloads stay unchanged."
+            echo 'publish=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.existing.outputs.publish == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - if: steps.existing.outputs.publish == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: downloads
           merge-multiple: true
-      - name: Stabiele release publiceren
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.source.outputs.version }}
+      - if: steps.existing.outputs.publish == 'true'
+        name: Sign build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: downloads/*
+      - if: steps.existing.outputs.publish == 'true'
+        name: Stabiele release publiceren
         run: |
           cd downloads
           sha256sum * > SHA256SUMS
           cd ..
           tag="v$VERSION"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo 'Deze release bestaat al; bestaande tags en downloads worden niet overschreven.' >&2
-            exit 1
-          fi
           gh release create "$tag" downloads/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SyncShallot $VERSION" --notes-file "docs/releases/$VERSION.md" --draft
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest

@@ -1,5 +1,16 @@
 # Wijzigingen
 
+## 1.3.5 — 23 december 2026
+
+- Dubbele bestanden zoeken slaat paden over die naar hetzelfde bestand wijzen, bijvoorbeeld via een bind mount of een dubbel gekoppelde netwerkshare. Opruimen kon dan het enige exemplaar verwijderen.
+- Een map of bestand zonder toegang, zoals lost+found, stopt het vergelijken niet meer. Het wordt gemeld en overgeslagen, samen met alles wat eronder staat.
+- Restanten van onderbroken kopieën worden herkend en nooit gekopieerd. Op het doel zijn ze te isoleren of te verwijderen.
+- Lege bestanden gelden niet meer als dubbele bestanden. Boven de resultaten staat per reden hoeveel er is overgeslagen.
+- Windows: alleen-lezen bestanden en mappen op het doel zijn te vervangen, isoleren en verwijderen, en acties op diepere mappen nemen de inhoud mee. De installer ruimt programmabestanden van een oudere versie op.
+- Linux: het programma laadt geen Python-modules meer uit de map waarin het wordt gestart.
+- Bestandsnamen worden in tooltips altijd letterlijk getoond, en een profiel met een andere herstelmap vraagt eerst om bevestiging.
+- Een volle herstelschijf verbergt de oorspronkelijke foutmelding niet meer. De handleiding beschrijft de herstelmap en de grenzen uitgebreider.
+
 ## 1.3.4 — 12 december 2026
 
 - Zelfstandige Windows x64-installer voor dezelfde synchronisatie, duplicatencontrole en offline hulp.
