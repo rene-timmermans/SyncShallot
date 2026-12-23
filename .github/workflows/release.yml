@@ -256,8 +256,9 @@ jobs:
 
   publish:
     needs: [source, installed, windows]
-    # A manual run on another branch builds and tests everything, but never publishes.
-    if: github.ref == 'refs/heads/main'
+    # Only a push to main publishes, and only a version that is not released yet.
+    # A manual run builds and tests everything without publishing.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
