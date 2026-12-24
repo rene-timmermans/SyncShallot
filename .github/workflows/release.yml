@@ -45,6 +45,7 @@ jobs:
           from syncshallot import __version__
           assert tomllib.loads(Path('pyproject.toml').read_text())['project']['version'] == __version__
           assert Path(f'docs/releases/{__version__}.md').is_file()
+          assert f'## [{__version__}](' in Path('CHANGELOG.md').read_text(encoding='utf-8')
           Path('dist').mkdir(exist_ok=True)
           archive = Path(f'dist/syncshallot-{__version__}.tar.gz')
           subprocess.run(['git', 'archive', '--format=tar.gz', f'--prefix=syncshallot-{__version__}/', f'--output={archive}', 'HEAD'], check=True)
