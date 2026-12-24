@@ -1,4 +1,4 @@
-name: Installatiepakketten bouwen en publiceren
+name: Build and publish
 
 on:
   push:
@@ -12,6 +12,7 @@ on:
       - LICENSE
       - docs/releases/**
       - .github/workflows/release.yml
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -19,7 +20,8 @@ permissions:
 
 concurrency:
   group: packages-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push to a pull request replaces the running build; a build on main is always finished.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   QT_QPA_PLATFORM: offscreen
@@ -34,7 +36,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: python3 -m pip install setuptools==84.2.1 wheel==0.48.0
       - id: source
-        name: Bronarchief, wheel en PKGBUILD
+        name: Source archive, wheel and PKGBUILD
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -45,6 +47,7 @@ jobs:
           from syncshallot import __version__
           assert tomllib.loads(Path('pyproject.toml').read_text())['project']['version'] == __version__
           assert Path(f'docs/releases/{__version__}.md').is_file()
+          assert f'## [{__version__}](' in Path('CHANGELOG.md').read_text(encoding='utf-8')
           Path('dist').mkdir(exist_ok=True)
           archive = Path(f'dist/syncshallot-{__version__}.tar.gz')
           subprocess.run(['git', 'archive', '--format=tar.gz', f'--prefix=syncshallot-{__version__}/', f'--output={archive}', 'HEAD'], check=True)
@@ -67,13 +70,13 @@ jobs:
     container: debian:trixie
     timeout-minutes: 20
     steps:
-      - name: Bouw- en testonderdelen
+      - name: Build and test requirements
         run: |
           apt-get update
           apt-get install -y --no-install-recommends python3 python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtwidgets python3-pyside6.qttest qt6-qpa-plugins fonts-dejavu-core
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: source }
-      - name: Testen en .deb bouwen
+      - name: Test and build .deb
         env:
           VERSION: ${{ needs.source.outputs.version }}
         run: |
@@ -101,7 +104,7 @@ jobs:
       - run: dnf install -y rpm-build python3 python3-pyside6 dejavu-sans-fonts
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: source }
-      - name: Testen en .rpm bouwen
+      - name: Test and build .rpm
         env:
           VERSION: ${{ needs.source.outputs.version }}
         run: |
@@ -128,7 +131,7 @@ jobs:
       - run: pacman -Syu --noconfirm --needed base-devel pyside6 ttf-dejavu
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: source }
-      - name: Testen en Arch-pakket bouwen
+      - name: Test and build the Arch package
         env:
           VERSION: ${{ needs.source.outputs.version }}
         run: |
@@ -167,7 +170,7 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: packages
-      - name: Installeren met alleen pakketafhankelijkheden
+      - name: Install with package dependencies only
         env:
           FAMILY: ${{ matrix.family }}
           DEBIAN_FRONTEND: noninteractive
@@ -185,7 +188,7 @@ jobs:
               pacman -U --noconfirm ./packages/syncshallot-*.pkg.tar.zst
               ;;
           esac
-      - name: Geïnstalleerde app en synchronisatie testen
+      - name: Test the installed app and synchronisation
         run: |
           test -s /usr/share/applications/syncshallot.desktop
           test -s /usr/share/icons/hicolor/256x256/apps/syncshallot.png
@@ -212,10 +215,10 @@ jobs:
         with:
           python-version: '3.13'
           architecture: x64
-      - name: Windows-buildonderdelen
+      - name: Windows build requirements
         run: >
           python -m pip install --only-binary=:all: --require-hashes -r packaging/windows/requirements.txt
-      - name: Tests op Windows
+      - name: Tests on Windows
         timeout-minutes: 5
         run: |
           $failed = $false
@@ -224,17 +227,17 @@ jobs:
             if ($LASTEXITCODE) { $failed = $true }
           }
           if ($failed) { exit 1 }
-      - name: Zelfstandige app bundelen
+      - name: Bundle the standalone app
         run: >
           python -m PyInstaller --noconfirm --onedir --windowed --name SyncShallot
           --paths . --icon packaging/windows/syncshallot.ico
           --add-data "syncshallot/assets:syncshallot/assets" packaging/windows/launch.py
-      - name: Installer bouwen
+      - name: Build the installer
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           & $iscc /Qp "/DAppVersion=$env:VERSION" packaging\windows\syncshallot.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Installeren, geïnstalleerde app testen en verwijderen
+      - name: Install, test the installed app and uninstall
         run: |
           $dest = Join-Path $env:RUNNER_TEMP 'SyncShallot installatie'
           $installer = Resolve-Path "dist/syncshallot-$env:VERSION-windows-x64-setup.exe"
@@ -254,10 +257,24 @@ jobs:
           path: dist/*-windows-x64-setup.exe
           if-no-files-found: error
 
+  all-checks:
+    # The one check that main requires: green only when every job above succeeded.
+    if: always()
+    needs: [source, debian, fedora, arch, installed, windows]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Every build and test must have succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do test "$result" = success; done
+
   publish:
     needs: [source, installed, windows]
     # Only a push to main publishes, and only a version that is not released yet.
-    # A manual run builds and tests everything without publishing.
+    # A pull request or a manual run builds and tests everything without publishing.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -295,7 +312,7 @@ jobs:
         with:
           subject-path: downloads/*
       - if: steps.existing.outputs.publish == 'true'
-        name: Stabiele release publiceren
+        name: Publish the tested packages
         run: |
           cd downloads
           sha256sum * > SHA256SUMS
