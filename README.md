@@ -104,3 +104,7 @@ Alle versies staan bij de [releases](https://github.com/rene-timmermans/SyncShal
 ## Licentie
 
 SyncShallot is vrije software onder de [GNU General Public License v3.0 of later](LICENSE).
+
+---
+
+[Bekijk alle programma’s en downloads op OddWare](https://oddware.homelinux.com/)
