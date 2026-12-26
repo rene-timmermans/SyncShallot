@@ -104,3 +104,7 @@ All versions are listed under [releases](https://github.com/rene-timmermans/Sync
 ## License
 
 SyncShallot is free software under the [GNU General Public License v3.0 or later](LICENSE).
+
+---
+
+[Explore all apps and downloads on OddWare](https://oddware.homelinux.com/)
